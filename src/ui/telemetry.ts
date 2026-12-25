@@ -32,6 +32,10 @@ export class Telemetry {
   private queue: QueuedEvent[] = [];
   private flushTimer = 0;
   private flushing = false;
+  // 失败指数退避：30s→60s→120s→240s→300s 封顶，成功清零。
+  // 避免离线/被拦时每 8 秒刷一条控制台网络错误。
+  private failStreak = 0;
+  private nextRetryAt = 0;
 
   constructor(private deviceId: string) {
     try {
@@ -51,16 +55,18 @@ export class Telemetry {
     this.queue.push({ type, ts: Date.now(), deviceId: this.deviceId, version: GAME_VERSION, data });
     if (this.queue.length > QUEUE_CAP) this.queue.splice(0, this.queue.length - QUEUE_CAP);
     this.persist();
-    if (this.queue.length >= BATCH_SIZE) void this.flush();
+    if (this.queue.length >= BATCH_SIZE && Date.now() >= this.nextRetryAt) void this.flush();
     else this.scheduleFlush();
   }
 
   private scheduleFlush(): void {
     if (this.flushTimer) return;
+    const backoff = this.failStreak ? Math.min(300_000, 30_000 * 2 ** (this.failStreak - 1)) : 8000;
+    const delay = Math.max(backoff, this.nextRetryAt - Date.now(), 1000);
     this.flushTimer = window.setTimeout(() => {
       this.flushTimer = 0;
       void this.flush();
-    }, 8000);
+    }, delay);
   }
 
   private persist(): void {
@@ -74,9 +80,11 @@ export class Telemetry {
   /** 逐条发送（site_requests 一行一事件）；任一条失败停下留队重试。 */
   async flush(): Promise<void> {
     if (this.flushing || this.queue.length === 0) return;
+    if (Date.now() < this.nextRetryAt) { this.scheduleFlush(); return; }
     this.flushing = true;
     try {
       let sent = 0;
+      let failed = false;
       while (this.queue.length > 0 && sent < BATCH_SIZE) {
         const ev = this.queue[0];
         const referer = JSON.stringify({
@@ -98,18 +106,26 @@ export class Telemetry {
           }),
           keepalive: true,
         });
-        if (!res.ok) break;
+        if (!res.ok) { failed = true; break; }
         this.queue.shift();
         sent++;
       }
       if (sent > 0) this.persist();
+      if (failed) this.noteFailure();
+      else if (sent > 0) { this.failStreak = 0; this.nextRetryAt = 0; }
       if (this.queue.length > 0) this.scheduleFlush();
     } catch {
-      /* 离线：队列已持久化，下次打开补发 */
+      /* 离线：队列已持久化，退避后补发，不刷控制台 */
+      this.noteFailure();
       this.scheduleFlush();
     } finally {
       this.flushing = false;
     }
+  }
+
+  private noteFailure(): void {
+    this.failStreak++;
+    this.nextRetryAt = Date.now() + Math.min(300_000, 30_000 * 2 ** (this.failStreak - 1));
   }
 
   get pendingCount(): number {

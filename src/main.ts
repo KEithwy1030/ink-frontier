@@ -12,6 +12,12 @@ const DOMINANCE = 0.25;        // 25% 墨域主宰
 const WIN_PCT = 0.40;
 const TIME_LIMIT = 300;        // 5 分钟结算
 const BOT_COUNT = 7;
+// QA P1 平衡（2026-12-25）：5 分钟全力仅 5.6%，15/25/40 不可达。
+// 机器人降速缩圈+闭合后休整；玩家闭合墨扩加成（新占格数×倍率向外扩散）、
+// 玩家切尾划转 75%（机器人互切仍 50%）。目标认真玩 5 分钟 12–18%、高手 25% 可达。
+const BOT_SPEED: Record<BotKind, number> = { greedy: 5.5, hunter: 5.9, safe: 5.2 };
+const PLAYER_CUT_SHARE = 0.75;
+const inkBonusRate = (frac: number) => frac >= 0.03 ? 2.7 : frac >= 0.015 ? 2.3 : frac >= 0.008 ? 1.9 : 1.7;
 const idx = (x: number, y: number) => y * N + x;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const angDiff = (a: number, b: number) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
@@ -34,10 +40,12 @@ const STR = {
     selfDied: '💥 撞上自己的尾巴', revive: '📤 分享战绩 · 保留50%复活', settle: '结算', again: '▶ 再来一局', home: '🏠 主页',
     double: '📤 分享 · 金币×2', doubled: '🪙×2 已到账', copied: '📋 战绩已复制，去分享吧', shared: '✅ 分享成功',
     resultWin: '🏆 墨域之王！', resultMission: '🎯 任务完成！', resultTime: '⏰ 时间到', resultDead: '💀 本局结束',
+    resultQuit: '🏠 已放弃本局', noReward: '放弃或不足 30 秒不发金币、不计最佳',
     statPct: '占领', statKills: '切尾', statTime: '存活', statCoins: '金币', best: '最佳', newBest: '🌟 新纪录！',
     pause: '⏸ 暂停', resume: '▶ 继续', quit: '🏠 放弃本局', lockedBest: (v: number) => `最佳 ${v}% 解锁`,
     buy: (c: number) => `🪙${c}`, owned: '已拥有', selected: '使用中', notEnough: '🪙 不够，先去圈地！',
-    unlocked: '🎉 已解锁', dailyTitle: '📅 每日挑战', dailySub: '固定地图+任务，比谁占得多', dailyBest: '今日最佳',
+    unlocked: '🎉 已解锁', dailyTitle: '📅 每日挑战', dailySub: '固定地图+任务，冲过目标线', dailyBest: '今日最佳',
+    dailyTarget: (v: number) => `🎯 目标线 ${v}%`, dailyReached: '✔ 已冲过', dailyNone: '今天还没成绩，来打第一局',
     dailyStart: '▶ 挑战今日', promoTitle: '📤 分享你的墨域', promoSub: '喊朋友来切尾巴', promoBtn: '分享战绩', promoSkip: '继续',
     mapNames: ['方域', '圆域', '群岛', '墨环', '迷宫边', '双子岛'],
     skinNames: ['霓虹青', '樱花粉', '熔岩橙', '翡翠绿', '电光紫', '黄金墨', '冰蓝', '玫红', '青柠', '星云', '白昼', '彩虹'],
@@ -55,10 +63,12 @@ const STR = {
     selfDied: '💥 You hit your own tail', revive: '📤 Share · Revive with 50%', settle: 'Results', again: '▶ PLAY AGAIN', home: '🏠 Home',
     double: '📤 Share · Coins ×2', doubled: '🪙×2 claimed', copied: '📋 Result copied — go share it', shared: '✅ Shared',
     resultWin: '🏆 INK ROYALTY!', resultMission: '🎯 Mission complete!', resultTime: '⏰ Time up', resultDead: '💀 Run over',
+    resultQuit: '🏠 Run quit', noReward: 'Quitting or under 30s earns no coins and no best',
     statPct: 'Claimed', statKills: 'Cuts', statTime: 'Survived', statCoins: 'Coins', best: 'Best', newBest: '🌟 New record!',
     pause: '⏸ Paused', resume: '▶ Resume', quit: '🏠 Quit run', lockedBest: (v: number) => `Best ${v}% to unlock`,
     buy: (c: number) => `🪙${c}`, owned: 'Owned', selected: 'Equipped', notEnough: '🪙 Not enough — go claim land!',
-    unlocked: '🎉 Unlocked', dailyTitle: '📅 Daily Challenge', dailySub: 'Fixed map + mission. Claim the most!', dailyBest: "Today's best",
+    unlocked: '🎉 Unlocked', dailyTitle: '📅 Daily Challenge', dailySub: 'Fixed map + mission. Beat the target lines!', dailyBest: "Today's best",
+    dailyTarget: (v: number) => `🎯 Target ${v}%`, dailyReached: '✔ Beaten', dailyNone: 'No score yet today — play your first run',
     dailyStart: "▶ Play today's", promoTitle: '📤 Share your ink', promoSub: 'Invite friends to cut tails', promoBtn: 'Share result', promoSkip: 'Continue',
     mapNames: ['Square', 'Circle', 'Islands', 'Ink Ring', 'Maze Edge', 'Twin Isles'],
     skinNames: ['Neon Cyan', 'Sakura', 'Lava', 'Jade', 'Volt Violet', 'Gold Ink', 'Ice', 'Rose', 'Lime', 'Nebula', 'Daylight', 'Rainbow'],
@@ -168,7 +178,7 @@ interface Ent {
   x: number; y: number; angle: number; desired: number; speed: number;
   alive: boolean; trail: number[]; homeX: number; homeY: number;
   tx: number; ty: number; phase: 'out' | 'loop' | 'home' | 'hunt' | 'script';
-  wp: { x: number; y: number }[]; think: number; respawnAt: number;
+  wp: { x: number; y: number }[]; think: number; respawnAt: number; restUntil: number;
   scripted: boolean; invulnUntil: number; lastCell: number;
 }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number }
@@ -198,6 +208,7 @@ class Game {
   mapId = this.save.map;
   kills = 0; maxLoop = 0; firstCloseAt = -1; reviveUsed = false; boostUntil = 0; boostReady = false;
   dominanceOn = false; missionDone = false; settledCoins = 0; doubled = false;
+  settleForfeit = false; panelKind: 'title' | 'sub' | 'pause' | 'death' | 'settle' | 'promo' = 'title';
   firstRun = false; scriptSpawned = false; guideStage = 0;
   particles: Particle[] = []; waves: Wave[] = [];
   dirtyTex = true; dirtyCells = new Set<number>(); fullDirty = true; texImage: ImageData | null = null; onTexRefresh: (() => void) | null = null; hudAt = 0; minimapAt = 0;
@@ -207,7 +218,7 @@ class Game {
   gfx!: Phaser.GameObjects.Graphics;
   nameTexts: Phaser.GameObjects.Text[] = [];
   arrow!: Phaser.GameObjects.Triangle;
-  simMode = false; applyZoom: (() => void) | null = null;
+  simMode = false; simExpert = false; simSerious = false; simRun = 0; applyZoom: (() => void) | null = null;
   deathCause: 'cut' | 'self' = 'cut';
 
   constructor() {
@@ -286,7 +297,7 @@ class Game {
 
   newEnt(id: number, kind: Ent['kind'], name: string, color: number): Ent {
     return { id, kind, name, color, x: 90, y: 90, angle: 0, desired: 0, speed: PLAYER_SPEED, alive: false,
-      trail: [], homeX: 90, homeY: 90, tx: 90, ty: 90, phase: 'out', wp: [], think: 0, respawnAt: 0, scripted: false, invulnUntil: 0, lastCell: -1 };
+      trail: [], homeX: 90, homeY: 90, tx: 90, ty: 90, phase: 'out', wp: [], think: 0, respawnAt: 0, restUntil: 0, scripted: false, invulnUntil: 0, lastCell: -1 };
   }
 
   startRun(mode: 'normal' | 'daily' = 'normal') {
@@ -298,7 +309,8 @@ class Game {
       this.mapId = Math.abs(h) % 6;
       this.mission = (['occupy', 'kill', 'survive'] as Mission[])[Math.abs(h >> 3) % 3];
     } else {
-      this.rng = mulberry32(params.has('seed') ? Number(params.get('seed')) : (Math.random() * 1e9) | 0);
+      this.rng = mulberry32(this.simMode ? 12345 + this.simRun * 7919
+        : params.has('seed') ? Number(params.get('seed')) : (Math.random() * 1e9) | 0);
       this.mapId = this.save.map;
     }
     this.buildMap(this.mapId);
@@ -317,7 +329,7 @@ class Game {
     const kinds: BotKind[] = ['greedy', 'greedy', 'greedy', 'hunter', 'hunter', 'safe', 'safe'];
     kinds.forEach((kind, i) => {
       const bot = this.newEnt(i + 1, kind, BOT_NAMES[i], BOT_COLORS[i]);
-      bot.speed = kind === 'hunter' ? 6.8 : kind === 'greedy' ? 6.5 : 6.2;
+      bot.speed = BOT_SPEED[kind];
       const delayed = this.firstRun && i === 6; // 首局第 7 只 28 秒路过引导切尾
       if (!delayed) {
         const s = this.findSpawn(90 + Math.cos(i / 7 * Math.PI * 2) * 55, 90 + Math.sin(i / 7 * Math.PI * 2) * 55, this.ents);
@@ -352,9 +364,10 @@ class Game {
       for (const n of nb) if (n >= 0 && !visited[n] && this.owner[n] !== -2 && !barrier(n)) { visited[n] = 1; stack[sp++] = n; }
     }
     let gained = 0, gx = 0, gy = 0;
+    const gainedCells: number[] = [];
     for (let c = 0; c < N * N; c++) {
       if (this.owner[c] === -2 || visited[c]) continue;
-      if (this.owner[c] !== e.id) { gained++; gx += c % N; gy += (c / N) | 0; }
+      if (this.owner[c] !== e.id) { gained++; gx += c % N; gy += (c / N) | 0; if (e.id === 0) gainedCells.push(c); }
       if (this.trailOwner[c] >= 0 && this.trailOwner[c] !== e.id) {
         const other = this.ents[this.trailOwner[c]];
         if (other) other.trail = other.trail.filter(t => t !== c);
@@ -365,6 +378,32 @@ class Game {
     for (const c of e.trail) this.trailOwner[c] = -1;
     e.trail = [];
     if (gained > 0) { e.homeX = gx / gained; e.homeY = gy / gained; }
+    // 玩家墨扩加成：新墨向外扩散，圈越大扩得越多（不踩任何人尾迹）
+    if (e.id === 0 && gained >= 24) {
+      let budget = Math.round(gained * inkBonusRate(gained / this.playable));
+      const seen = new Uint8Array(N * N);
+      let frontier = gainedCells;
+      for (const c of frontier) seen[c] = 1;
+      while (budget > 0 && frontier.length) {
+        const next: number[] = [];
+        for (const c of frontier) {
+          if (budget <= 0) break;
+          const x = c % N, y = (c / N) | 0;
+          const nb = [x > 0 ? c - 1 : -1, x < N - 1 ? c + 1 : -1, y > 0 ? c - N : -1, y < N - 1 ? c + N : -1];
+          for (const n of nb) {
+            if (budget <= 0) break;
+            if (n < 0 || seen[n] || this.owner[n] === -2 || this.owner[n] === 0) continue;
+            seen[n] = 1;
+            if (this.trailOwner[n] >= 0) continue; // 尾迹格不扩、不误杀
+            this.setOwner(n, 0); gained++; budget--; next.push(n);
+          }
+        }
+        frontier = next;
+      }
+    }
+    // 机器人闭合后休整一会再出门，压低占领速度
+    if (e.id !== 0 && gained > 0)
+      e.restUntil = this.time + (e.kind === 'greedy' ? 2.4 : e.kind === 'safe' ? 4.0 : 3.0) + this.rng() * 2.0;
     const frac = gained / this.playable;
     if (e.id === 0) this.onPlayerClose(frac, gained);
     return frac;
@@ -426,16 +465,16 @@ class Game {
       window.setTimeout(() => { if (this.state === 'dead') this.showDeath(); }, 850);
       return; // 领地保留，等复活/结算决定
     }
-    // 被切者 50% 领地划给击杀者（近击杀者的一半），其余清空
+    // 被切者领地划给击杀者（近击杀者的一份）：玩家击杀 75%，机器人互切 50%，其余清空
     const cells: number[] = [];
     for (let c = 0; c < N * N; c++) if (this.owner[c] === victim.id) cells.push(c);
     if (killer) {
       const kx = killer.x, ky = killer.y;
       cells.sort((a, b) => ((a % N - kx) ** 2 + (((a / N) | 0) - ky) ** 2) - ((b % N - kx) ** 2 + (((b / N) | 0) - ky) ** 2));
     }
-    const half = Math.floor(cells.length / 2);
-    cells.forEach((c, i) => this.setOwner(c, killer && i < half ? killer.id : -1));
-    victim.respawnAt = this.time + 3.5;
+    const share = Math.floor(cells.length * (killer && killer.id === 0 ? PLAYER_CUT_SHARE : 0.5));
+    cells.forEach((c, i) => this.setOwner(c, killer && i < share ? killer.id : -1));
+    victim.respawnAt = this.time + 6;
     if (killer && killer.id === 0) {
       this.kills++;
       this.slowmoUntil = performance.now() + 300; // 慢动作 0.3s
@@ -479,22 +518,30 @@ class Game {
           const toTrail = Math.atan2(((mid / N) | 0) - o.y, (mid % N) - o.x);
           if (Math.abs(angDiff(o.angle, toTrail)) < 0.7) { e.phase = 'home'; e.wp = []; }
         }
+        // 代打玩家：敌头逼近尾迹任意段就收圈（真人看得见）
+        if (e.id === 0 && this.simMode && e.phase !== 'home') {
+          for (let i = 0; i < e.trail.length; i += 4) {
+            const c = e.trail[i];
+            if (Math.hypot((c % N) - o.x, ((c / N) | 0) - o.y) < 13) { e.phase = 'home'; e.wp = []; break; }
+          }
+        }
       }
     }
     if (e.phase === 'script') return;
+    if (e.trail.length === 0 && this.time < e.restUntil) { e.tx = e.homeX; e.ty = e.homeY; e.phase = 'out'; return; }
     if (e.phase === 'home') {
       e.tx = e.homeX; e.ty = e.homeY;
       if (e.trail.length === 0) e.phase = 'out';
       return;
     }
     // 猎手 / 主宰围攻：追最近敌尾迹
-    const aggressive = e.kind === 'hunter' || (this.dominanceOn && this.time > 60);
-    if (aggressive && e.trail.length < 26) {
-      let bestC = -1, bestD = this.dominanceOn ? 55 : 25;
+    const aggressive = e.kind === 'hunter' || (this.dominanceOn && this.time > 60) || (e.id === 0 && this.simExpert);
+    if (aggressive && e.trail.length < (e.id === 0 && this.simExpert ? 16 : 26)) {
+      let bestC = -1, bestD = e.id === 0 && this.simExpert ? 24 : this.dominanceOn ? 36 : 15;
       for (const o of this.ents) {
-        if (o.id === e.id || !o.alive || o.trail.length < 4) continue;
+        if (o.id === e.id || !o.alive || o.trail.length < (e.id === 0 ? 4 : 8)) continue;
         if (o.id === 0 && noHuntPlayer) continue;
-        if (this.dominanceOn && o.id !== 0 && this.rng() < 0.7) continue;
+        if (this.dominanceOn && e.id !== 0 && o.id !== 0 && this.rng() < 0.7) continue;
         for (let i = 0; i < o.trail.length; i += 3) {
           const c = o.trail[i], d = Math.hypot((c % N) - e.x, ((c / N) | 0) - e.y);
           if (d < bestD) { bestD = d; bestC = c; }
@@ -506,7 +553,9 @@ class Game {
     if (e.phase === 'hunt') { e.phase = e.trail.length ? 'home' : 'out'; }
     if (e.trail.length === 0 && e.phase !== 'loop') {
       // 出门圈地：选方向+距离，按类型贪心程度
-      const dist = e.kind === 'greedy' ? 13 + this.rng() * 11 : e.kind === 'safe' ? 7 + this.rng() * 7 : 10 + this.rng() * 8;
+      const dist = e.id === 0 && this.simExpert ? 18 + this.rng() * 14
+        : e.id === 0 && this.simSerious ? 13 + this.rng() * 8
+        : e.kind === 'greedy' ? 10 + this.rng() * 8 : e.kind === 'safe' ? 6 + this.rng() * 5 : 8 + this.rng() * 6;
       let ang = this.rng() * Math.PI * 2;
       // 朝地图中心偏置，避免贴边
       const toC = Math.atan2(90 - e.y, 90 - e.x);
@@ -522,7 +571,7 @@ class Game {
       e.phase = 'loop';
     }
     if (e.phase === 'loop') {
-      const cap = e.kind === 'greedy' ? 75 : e.kind === 'safe' ? 40 : 58;
+      const cap = e.id === 0 && this.simExpert ? 130 : e.id === 0 && this.simSerious ? 80 : e.kind === 'greedy' ? 55 : e.kind === 'safe' ? 32 : 45;
       if (e.trail.length > cap) { e.phase = 'home'; e.wp = []; return; }
       while (e.wp.length && Math.hypot(e.wp[0].x - e.x, e.wp[0].y - e.y) < 3.2) e.wp.shift();
       if (!e.wp.length) { e.phase = 'home'; return; }
@@ -623,10 +672,23 @@ class Game {
         } else {
           e.desired = Math.atan2(e.ty - e.y, e.tx - e.x);
         }
-        // 机器人避开他人尾迹（猎手猎杀中除外）：别白送
+        // 机器人避开他人尾迹（猎手猎杀中除外）：别白送、别误切玩家
         if (e.id !== 0 && e.phase !== 'hunt' && !e.scripted) {
-          const ax = Math.floor(e.x + Math.cos(e.desired) * 2.6), ay = Math.floor(e.y + Math.sin(e.desired) * 2.6);
-          if (this.isPlayable(ax, ay)) { const to = this.trailOwner[idx(ax, ay)]; if (to >= 0 && to !== e.id) e.desired += 1.1; }
+          for (const ahead of [1.6, 2.8, 4.0]) {
+            const ax = Math.floor(e.x + Math.cos(e.desired) * ahead), ay = Math.floor(e.y + Math.sin(e.desired) * ahead);
+            if (!this.isPlayable(ax, ay)) continue;
+            const to = this.trailOwner[idx(ax, ay)];
+            if (to >= 0 && to !== e.id) { e.desired += 1.15; break; }
+          }
+        }
+        // 模拟代打玩家避开尾迹（真人看得见尾迹，不会直撞自切；代打不避=分布失真）
+        if (e.id === 0 && this.simMode && e.phase !== 'hunt') {
+          for (const ahead of [1.6, 2.8, 4.0]) {
+            const ax = Math.floor(e.x + Math.cos(e.desired) * ahead), ay = Math.floor(e.y + Math.sin(e.desired) * ahead);
+            if (!this.isPlayable(ax, ay)) continue;
+            const to = this.trailOwner[idx(ax, ay)];
+            if (to >= 0 && !(to === 0 && e.trail.length <= 4)) { e.desired += 1.25; break; }
+          }
         }
         // 首局机器人避开玩家尾迹（不主动猎杀的执行层）
         if (e.id !== 0 && this.firstRun && this.time < 60) {
@@ -644,31 +706,38 @@ class Game {
 
   settle(reason: 'win' | 'mission' | 'time' | 'dead' | 'quit') {
     if (this.state === 'settled') return;
-    const wasDead = reason === 'dead' || reason === 'quit';
+    // 防刷币：放弃本局、或不足 30 秒（胜/任务除外）不发币、不计最佳/每日最佳、不给双倍
+    const forfeit = reason === 'quit' || (this.time < 30 && reason !== 'win' && reason !== 'mission');
+    this.settleForfeit = forfeit;
     this.state = 'settled';
     const p = this.pct(0);
     let coins = Math.round(p * 1000) + this.kills * 50 + Math.round(this.maxLoop * 500);
-    if (wasDead) coins = Math.round(coins * 0.6); // 失败发币打折，防刷
+    if (reason === 'dead') coins = Math.round(coins * 0.6); // 失败发币打折，防刷
     if (this.missionDone) coins *= 2;
     if (reason === 'win') coins += 300;
+    if (forfeit) coins = 0;
     this.settledCoins = coins; this.doubled = false;
-    this.save.coins += coins;
-    this.save.games++;
-    this.save.totalKills += this.kills;
     const pct100 = p * 100;
-    const isBest = pct100 > this.save.best;
-    if (isBest) this.save.best = Math.round(pct100 * 10) / 10;
-    if (this.mode === 'daily') {
-      const today = new Date().toISOString().slice(0, 10);
-      if (this.save.dailyDate !== today) { this.save.dailyDate = today; this.save.dailyBest = 0; }
-      this.save.dailyBest = Math.max(this.save.dailyBest, Math.round(pct100 * 10) / 10);
+    let isBest = false;
+    if (!forfeit) {
+      this.save.coins += coins;
+      this.save.games++;
+      this.save.totalKills += this.kills;
+      isBest = pct100 > this.save.best;
+      if (isBest) this.save.best = Math.round(pct100 * 10) / 10;
+      if (this.mode === 'daily') {
+        const today = new Date().toISOString().slice(0, 10);
+        if (this.save.dailyDate !== today) { this.save.dailyDate = today; this.save.dailyBest = 0; }
+        this.save.dailyBest = Math.max(this.save.dailyBest, Math.round(pct100 * 10) / 10);
+      }
+      this.save.firstDone = true;
     }
-    this.save.firstDone = true;
     this.persist();
     this.track('run_end', { reason, pct: +pct100.toFixed(1), kills: this.kills, t: Math.round(this.time),
-      maxLoop: +(this.maxLoop * 100).toFixed(1), mission: this.mission, missionDone: this.missionDone, mode: this.mode, coins });
-    if (!this.simMode) this.showSettle(reason, isBest);
+      maxLoop: +(this.maxLoop * 100).toFixed(1), mission: this.mission, missionDone: this.missionDone, mode: this.mode, coins, forfeit });
+    if (!this.simMode) { this.syncHud(); this.showSettle(reason, isBest); }
   }
+  syncHud() { this.hudAt = 0; this.updateHud(performance.now()); }
 
   // ----- 特效（分级：小圈克制、大圈/切尾炸）-----
   burst(x: number, y: number, color: number, count: number, tier: number) {
@@ -820,8 +889,13 @@ class Game {
   }
 
   // ----- 面板 UI（图标+数字，文字克制）-----
-  panel(html: string) {
+  panel(html: string, kind: Game['panelKind'] = 'title') {
+    this.panelKind = kind;
     $('panel-root').innerHTML = `<div class="panel on" id="panel"><div class="sheet">${html}</div></div>`;
+    // 点遮罩关子面板（皮肤/地图/每日）回标题
+    $('panel').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget && this.panelKind === 'sub') this.showTitle();
+    });
   }
   closePanel() { $('panel-root').innerHTML = ''; }
   on(id: string, fn: () => void) { const el = document.getElementById(id); if (el) el.addEventListener('click', () => { this.audio.init(); this.audio.click(); fn(); }); }
@@ -863,7 +937,7 @@ class Game {
         `<button class="card ${this.mission === m ? 'sel' : ''}" data-mission="${m}"><span class="ic">${ic}</span><span class="tx">${tx}</span><span class="rw">${t.reward2x}</span></button>`).join('')}
       </div>
       <button class="big-btn" id="btn-start">${t.start}</button>
-      <button class="ghost-btn" id="btn-boost">${this.boostReady ? t.boostOn : '📤 ' + t.boost}</button>
+      ${this.save.firstDone ? `<button class="ghost-btn" id="btn-boost">${this.boostReady ? t.boostOn : '📤 ' + t.boost}</button>` : ''}
       <div class="title-icons">
         <button id="btn-daily"><span class="ic">📅</span>${t.daily}</button>
         <button id="btn-skins"><span class="ic">🎨</span>${t.skins}</button>
@@ -889,6 +963,7 @@ class Game {
     this.closePanel();
     $('hud').classList.add('on');
     this.startRun(mode);
+    this.syncHud();
     if (this.firstRun) this.showGuide(this.t.guideOut, 9000);
     this.snapCamera();
   }
@@ -902,7 +977,7 @@ class Game {
           <div class="sw" style="background:${col};color:${col}"></div>${t.skinNames[i]}<br>
           <span class="cost">${this.save.skin === i ? '✔ ' + t.selected : owned ? t.owned : t.buy(SKIN_COST[i])}</span></button>`;
       }).join('')}</div>
-      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`);
+      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`, 'sub');
     this.bindTopBar(() => this.showSkins());
     document.querySelectorAll('[data-skin]').forEach(el => el.addEventListener('click', () => {
       this.audio.init();
@@ -913,7 +988,7 @@ class Game {
         this.audio.unlock(); this.toast(`${this.t.unlocked} 🎨 ${this.t.skinNames[i]}`);
         this.track('unlock', { kind: 'skin', id: i });
       } else { this.toast(this.t.notEnough); return; }
-      this.persist(); this.showSkins();
+      this.persist(); this.syncHud(); this.showSkins();
     }));
     this.on('btn-back', () => this.showTitle());
   }
@@ -926,7 +1001,7 @@ class Game {
           <div style="font-size:34px">${unlocked ? ic : '🔒'}</div>${t.mapNames[i]}<br>
           <span class="cost">${this.save.map === i ? '✔ ' + t.selected : unlocked ? '' : t.lockedBest(MAP_UNLOCK_BEST[i])}</span></button>`;
       }).join('')}</div>
-      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`);
+      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`, 'sub');
     this.bindTopBar(() => this.showMaps());
     document.querySelectorAll('[data-map]').forEach(el => el.addEventListener('click', () => {
       this.audio.init();
@@ -942,17 +1017,16 @@ class Game {
   showDaily() {
     const t = this.t;
     const today = new Date().toISOString().slice(0, 10);
-    let h = 0; for (const c of today) h = (h * 31 + c.charCodeAt(0)) | 0;
-    const rng = mulberry32(h ^ 0x9e37);
-    const rows = BOT_NAMES.map(name => ({ name, pct: Math.round((4 + rng() * 16) * 10) / 10 }));
     const myBest = this.save.dailyDate === today ? this.save.dailyBest : 0;
-    rows.push({ name: t.you, pct: myBest });
-    rows.sort((a, b) => b.pct - a.pct);
+    // 只显示自己今日最佳 + 明确标注的目标线，不拿机器人冒充真人成绩
+    const targets = [5, 10, 15, 25];
     this.panel(`${this.topBar()}<h2>${t.dailyTitle}</h2>
-      <div class="sub">${t.dailySub} · ${t.dailyBest} ${myBest.toFixed(1)}%</div>
-      ${rows.map((r, i) => `<div class="lb-row ${r.name === t.you ? 'me' : ''}"><span>${['🥇', '🥈', '🥉'][i] || `${i + 1}.`} ${r.name}</span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}
+      <div class="sub">${t.dailySub}</div>
+      <div class="lb-row me"><span>⭐ ${t.dailyBest}</span><span>${myBest > 0 ? myBest.toFixed(1) + '%' : '—'}</span></div>
+      ${myBest > 0 ? '' : `<div class="sub">${t.dailyNone}</div>`}
+      ${targets.map(v => `<div class="lb-row"><span>${t.dailyTarget(v)}</span><span>${myBest >= v ? t.dailyReached : `${myBest.toFixed(1)} / ${v}%`}</span></div>`).join('')}
       <button class="big-btn" id="btn-daily-start">${t.dailyStart}</button>
-      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`);
+      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`, 'sub');
     this.bindTopBar(() => this.showDaily());
     this.on('btn-daily-start', () => this.beginRun('daily'));
     this.on('btn-back', () => this.showTitle());
@@ -962,7 +1036,7 @@ class Game {
     this.panel(`<h2>${t.pause}</h2>
       <button class="big-btn" id="btn-resume">${t.resume}</button>
       <button class="ghost-btn" id="btn-sound3">${this.save.sound ? '🔊' : '🔇'}</button>
-      <button class="ghost-btn" id="btn-quit">${t.quit}</button>`);
+      <button class="ghost-btn" id="btn-quit">${t.quit}</button>`, 'pause');
     this.on('btn-resume', () => { this.closePanel(); this.state = 'playing'; });
     this.on('btn-sound3', () => { this.toggleSound(); this.showPause(); });
     this.on('btn-quit', () => this.settle('quit'));
@@ -976,7 +1050,7 @@ class Game {
         <div class="stat"><div class="v">${fmtTime(this.time)}</div><div class="k">${t.statTime}</div></div>
       </div>
       ${this.reviveUsed ? '' : `<button class="big-btn pink" id="btn-revive">${t.revive}</button>`}
-      <button class="ghost-btn" id="btn-settle">${t.settle}</button>`);
+      <button class="ghost-btn" id="btn-settle">${t.settle}</button>`, 'death');
     this.on('btn-revive', async () => {
       this.track('revive_click', { pct: +(this.pct(0) * 100).toFixed(1) });
       if (await this.shareResult()) {
@@ -989,10 +1063,11 @@ class Game {
   showSettle(reason: string, isBest: boolean) {
     const t = this.t;
     const title = reason === 'win' ? t.resultWin : reason === 'mission' ? t.resultMission
-      : reason === 'time' ? t.resultTime : t.resultDead;
+      : reason === 'time' ? t.resultTime : reason === 'quit' ? t.resultQuit : t.resultDead;
     const ti = this.titleIdx();
     this.panel(`<h2>${title}</h2>
-      <div class="sub">🏅 ${t.titleNames[ti]}${isBest ? ' · ' + t.newBest : ''} · ${t.best} ${this.save.best.toFixed(1)}%</div>
+      <div class="sub">🏅 ${t.titleNames[ti]}${isBest ? ' · ' + t.newBest : ''} · ${t.best} ${this.save.best.toFixed(1)}% · 🪙 ${this.save.coins}</div>
+      ${this.settleForfeit ? `<div class="sub">${t.noReward}</div>` : ''}
       <div class="stats">
         <div class="stat"><div class="v" id="st-pct">${pctStr(this.pct(0))}</div><div class="k">${t.statPct}</div></div>
         <div class="stat"><div class="v">✂️${this.kills}</div><div class="k">${t.statKills}</div></div>
@@ -1000,26 +1075,28 @@ class Game {
         <div class="stat"><div class="v" id="st-coins" style="color:#ffd75d">🪙${this.settledCoins}</div><div class="k">${t.statCoins}</div></div>
       </div>
       <button class="big-btn" id="btn-again">${t.again}</button>
-      ${this.doubled ? '' : `<button class="ghost-btn" id="btn-double">${t.double}</button>`}
+      ${this.doubled || this.settleForfeit || this.settledCoins <= 0 ? '' : `<button class="ghost-btn" id="btn-double">${t.double}</button>`}
       <div class="row">
         <button class="ghost-btn" id="btn-settle-skins">🎨 ${t.skins}</button>
         <button class="ghost-btn" id="btn-settle-home">${t.home}</button>
-      </div>`);
+      </div>`, 'settle');
+    this.syncHud();
     this.audio.unlock();
     this.burst(this.ents[0].x, this.ents[0].y, 0xffd75d, 80, 1);
     this.on('btn-again', () => {
       this.track('restart', { games: this.save.games });
       // 插屏位：每 2 局结算后 1 次（无 SDK 改分享卡，可跳过）
-      if (this.save.games % 2 === 0) this.showPromo(() => this.beginRun(this.mode));
+      if (!this.settleForfeit && this.save.games > 0 && this.save.games % 2 === 0) this.showPromo(() => this.beginRun(this.mode));
       else this.beginRun(this.mode);
     });
     this.on('btn-double', async () => {
-      if (this.doubled) return;
+      if (this.doubled || this.settleForfeit || this.settledCoins <= 0) return;
       if (await this.shareResult()) {
         this.doubled = true;
         this.save.coins += this.settledCoins;
         this.settledCoins *= 2;
         this.persist();
+        this.syncHud();
         this.track('share_reward', { kind: 'double' });
         this.toast(t.doubled);
         this.showSettle(reason, isBest);
@@ -1034,7 +1111,7 @@ class Game {
       <div class="stats"><div class="stat"><div class="v">${pctStr(this.pct(0))}</div><div class="k">${t.statPct}</div></div>
       <div class="stat"><div class="v">✂️${this.kills}</div><div class="k">${t.statKills}</div></div></div>
       <button class="big-btn pink" id="btn-promo-share">📤 ${t.promoBtn}</button>
-      <button class="ghost-btn" id="btn-promo-skip">${t.promoSkip}</button>`);
+      <button class="ghost-btn" id="btn-promo-skip">${t.promoSkip}</button>`, 'promo');
     this.on('btn-promo-share', async () => { await this.shareResult(); this.track('share_reward', { kind: 'promo' }); next(); });
     this.on('btn-promo-skip', next);
   }
@@ -1106,6 +1183,7 @@ class Game {
       this.keys.add(e.key.toLowerCase());
       if (e.key === 'Escape' && this.state === 'playing') { this.state = 'paused'; this.showPause(); }
       else if (e.key === 'Escape' && this.state === 'paused') { this.closePanel(); this.state = 'playing'; }
+      else if (e.key === 'Escape' && this.panelKind === 'sub') this.showTitle();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     $('btn-pause').addEventListener('click', () => {
@@ -1211,14 +1289,17 @@ class Game {
   }
 
   // ----- QA / 机器人分布模拟钩子 -----
-  simulate(runs: number, firstRun: boolean) {
+  simulate(runs: number, firstRun: boolean, expert = false) {
     const saved = { state: this.state, save: JSON.stringify(this.save) };
-    this.simMode = true;
-    const results: { t: number; pct: number; kills: number; died: boolean; firstClose: number }[] = [];
+    this.simMode = true; this.simExpert = expert; this.simSerious = !expert;
+    const results: { t: number; pct: number; kills: number; died: boolean; firstClose: number; peak: number }[] = [];
     for (let r = 0; r < runs; r++) {
+      this.simRun = r;
       this.save.firstDone = !firstRun;
       this.mission = 'occupy';
       this.startRun('normal');
+      this.missionDone = true; // 不提前结算，量满 5 分钟/死亡的真实分布
+      let peak = 0;
       // 玩家换成贪心机器人打法
       const p = this.ents[0]; (p as Ent).kind = 'greedy';
       let died = false;
@@ -1227,24 +1308,35 @@ class Game {
       let guard = 0;
       while (this.state === 'playing' && this.time < TIME_LIMIT && guard++ < 60 * 320) {
         this.updateSim(1 / 30);
+        peak = Math.max(peak, this.pct(0) * 100);
         if (died) break;
       }
       this.killEnt = origKill;
-      results.push({ t: Math.round(this.time), pct: +(this.pct(0) * 100).toFixed(1), kills: this.kills, died, firstClose: Math.round(this.firstCloseAt) });
+      results.push({ t: Math.round(this.time), pct: +(this.pct(0) * 100).toFixed(1), kills: this.kills, died, firstClose: Math.round(this.firstCloseAt), peak: +peak.toFixed(1) });
     }
-    this.simMode = false;
+    this.simMode = false; this.simExpert = false; this.simSerious = false;
     this.save = JSON.parse(saved.save) as Save;
     this.state = 'title';
     this.setupTitleWorld();
     this.showTitle();
     const avg = (f: (r: typeof results[0]) => number) => Math.round(results.reduce((s, r) => s + f(r), 0) / results.length * 10) / 10;
+    const sortedPeak = [...results].map(r => r.peak).sort((a, b) => a - b);
+    const q = (f: number) => sortedPeak[Math.min(runs - 1, Math.floor(f * runs))];
+    const rate = (f: (r: typeof results[0]) => boolean) => Math.round(results.filter(f).length / runs * 100) / 100;
     return {
-      runs, firstRun,
-      deathRate60: results.filter(r => r.died && r.t <= 60).length / runs,
-      deathRate: results.filter(r => r.died).length / runs,
-      avgDuration: avg(r => r.t), avgPct: avg(r => r.pct), avgKills: avg(r => r.kills),
+      runs, firstRun, expert,
+      deathRate60: rate(r => r.died && r.t <= 60),
+      deathRate: rate(r => r.died),
+      avgDuration: avg(r => r.t), avgPct: avg(r => r.pct), avgPeak: avg(r => r.peak),
+      medianPeak: q(0.5), p90Peak: q(0.9), maxPeak: sortedPeak[runs - 1],
+      avgKills: avg(r => r.kills),
       avgFirstClose: avg(r => Math.max(0, r.firstClose)),
-      over3min: results.filter(r => r.t >= 180).length / runs,
+      over3min: rate(r => r.t >= 180),
+      reach15: rate(r => r.peak >= 15), reach25: rate(r => r.peak >= 25), reach40: rate(r => r.peak >= 40),
+      kill3: rate(r => r.kills >= 3),
+      missionAny: rate(r => r.peak >= 15 || r.kills >= 3 || r.t >= 180),
+      survivors: results.filter(r => r.t >= 300).length,
+      survivorAvgPeak: (() => { const s = results.filter(r => r.t >= 300); return s.length ? Math.round(s.reduce((a, r) => a + r.peak, 0) / s.length * 10) / 10 : 0; })(),
     };
   }
 }
@@ -1263,7 +1355,7 @@ window.__ink = {
     mission: game.mission, coins: game.save.coins, best: game.save.best, lang: game.save.lang,
     firstCloseAt: game.firstCloseAt, maxLoop: +(game.maxLoop * 100).toFixed(2),
   }),
-  simulate: (runs: number, first: boolean) => game.simulate(runs, first),
+  simulate: (runs: number, first: boolean, expert = false) => game.simulate(runs, first, expert),
   // QA：把一只机器人的尾迹摆到玩家正前方（真拖切尾用）
   placeBotTrailAhead: () => {
     const p = game.ents[0], bot = game.ents[1];
