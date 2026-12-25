@@ -1,0 +1,1281 @@
+import Phaser from 'phaser';
+import { Telemetry, detectSource, detectPlatform } from './ui/telemetry';
+
+// 《霓虹墨域 Ink Frontier》领地扩张 .io — SPEC.md 数值写死
+const N = 180;                 // 网格 180×180
+const CELL = 24;               // 单格 px
+const WORLD = N * CELL;
+const PLAYER_SPEED = 7;        // 格/秒
+const SPAWN = 5;               // 出生领地 5×5
+const BIG_LOOP = 0.03;         // 大圈 ≥3% 全屏墨浪
+const DOMINANCE = 0.25;        // 25% 墨域主宰
+const WIN_PCT = 0.40;
+const TIME_LIMIT = 300;        // 5 分钟结算
+const BOT_COUNT = 7;
+const idx = (x: number, y: number) => y * N + x;
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const angDiff = (a: number, b: number) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const params = new URLSearchParams(location.search);
+
+// ---------- i18n（?lang=zh 试玩默认中文，切换保留；单文件版注入 lang=en）----------
+type Lang = 'zh' | 'en';
+const STR = {
+  zh: {
+    title: '霓虹墨域', sub: '圈地 · 切尾 · 一击翻盘', start: '▶ 开始圈地', daily: '每日挑战', skins: '皮肤', maps: '地图',
+    boost: '分享得⚡30秒加速', boostOn: '⚡加速已备好', missionOccupy: '占领 15%', missionKill: '切尾 ×3', missionSurvive: '存活 3 分钟',
+    reward2x: '🪙×2', guideOut: '👆 拖动出门，绕一圈回来！', guideCut: '✂️ 切它的尾巴！', guideDone: '🎉 领地扩大！贪大圈更赚',
+    rank: (r: number) => `第 ${r} 名`, kills: (k: number) => `✂️ ×${k}`, you: '你',
+    bigLoop: '🌊 大圈闭合！', killBanner: '✂️ 切尾击杀！', dominance: '👑 墨域主宰！', died: '💥 尾巴被切了',
+    selfDied: '💥 撞上自己的尾巴', revive: '📤 分享战绩 · 保留50%复活', settle: '结算', again: '▶ 再来一局', home: '🏠 主页',
+    double: '📤 分享 · 金币×2', doubled: '🪙×2 已到账', copied: '📋 战绩已复制，去分享吧', shared: '✅ 分享成功',
+    resultWin: '🏆 墨域之王！', resultMission: '🎯 任务完成！', resultTime: '⏰ 时间到', resultDead: '💀 本局结束',
+    statPct: '占领', statKills: '切尾', statTime: '存活', statCoins: '金币', best: '最佳', newBest: '🌟 新纪录！',
+    pause: '⏸ 暂停', resume: '▶ 继续', quit: '🏠 放弃本局', lockedBest: (v: number) => `最佳 ${v}% 解锁`,
+    buy: (c: number) => `🪙${c}`, owned: '已拥有', selected: '使用中', notEnough: '🪙 不够，先去圈地！',
+    unlocked: '🎉 已解锁', dailyTitle: '📅 每日挑战', dailySub: '固定地图+任务，比谁占得多', dailyBest: '今日最佳',
+    dailyStart: '▶ 挑战今日', promoTitle: '📤 分享你的墨域', promoSub: '喊朋友来切尾巴', promoBtn: '分享战绩', promoSkip: '继续',
+    mapNames: ['方域', '圆域', '群岛', '墨环', '迷宫边', '双子岛'],
+    skinNames: ['霓虹青', '樱花粉', '熔岩橙', '翡翠绿', '电光紫', '黄金墨', '冰蓝', '玫红', '青柠', '星云', '白昼', '彩虹'],
+    titleNames: ['墨点', '圈地新手', '尾迹猎手', '墨浪行者', '领地大亨', '霓虹霸主', '墨域主宰', '墨域之王'],
+    nextTitle: (t: string, v: number) => `称号「${t}」· 最佳 ${v}%`,
+    shareText: (p: string, k: number) => `我在《霓虹墨域》占领了 ${p}，切尾 ${k} 人！来切我尾巴试试`,
+    missionHud: { occupy: (p: string) => `🎯 ${p}/15%`, kill: (k: number) => `🎯 ✂️${k}/3`, survive: (s: string) => `🎯 ⏱${s}/3:00` },
+  },
+  en: {
+    title: 'INK FRONTIER', sub: 'Loop land · Cut tails · Flip the game', start: '▶ START', daily: 'Daily', skins: 'Skins', maps: 'Maps',
+    boost: 'Share for ⚡30s boost', boostOn: '⚡ Boost ready', missionOccupy: 'Claim 15%', missionKill: 'Cut ×3', missionSurvive: 'Survive 3:00',
+    reward2x: '🪙×2', guideOut: '👆 Drag out, loop back home!', guideCut: '✂️ Cut its tail!', guideDone: '🎉 Claimed! Bigger loops pay more',
+    rank: (r: number) => `#${r}`, kills: (k: number) => `✂️ ×${k}`, you: 'YOU',
+    bigLoop: '🌊 BIG LOOP!', killBanner: '✂️ TAIL CUT!', dominance: '👑 INK DOMINATOR!', died: '💥 Your tail was cut',
+    selfDied: '💥 You hit your own tail', revive: '📤 Share · Revive with 50%', settle: 'Results', again: '▶ PLAY AGAIN', home: '🏠 Home',
+    double: '📤 Share · Coins ×2', doubled: '🪙×2 claimed', copied: '📋 Result copied — go share it', shared: '✅ Shared',
+    resultWin: '🏆 INK ROYALTY!', resultMission: '🎯 Mission complete!', resultTime: '⏰ Time up', resultDead: '💀 Run over',
+    statPct: 'Claimed', statKills: 'Cuts', statTime: 'Survived', statCoins: 'Coins', best: 'Best', newBest: '🌟 New record!',
+    pause: '⏸ Paused', resume: '▶ Resume', quit: '🏠 Quit run', lockedBest: (v: number) => `Best ${v}% to unlock`,
+    buy: (c: number) => `🪙${c}`, owned: 'Owned', selected: 'Equipped', notEnough: '🪙 Not enough — go claim land!',
+    unlocked: '🎉 Unlocked', dailyTitle: '📅 Daily Challenge', dailySub: 'Fixed map + mission. Claim the most!', dailyBest: "Today's best",
+    dailyStart: "▶ Play today's", promoTitle: '📤 Share your ink', promoSub: 'Invite friends to cut tails', promoBtn: 'Share result', promoSkip: 'Continue',
+    mapNames: ['Square', 'Circle', 'Islands', 'Ink Ring', 'Maze Edge', 'Twin Isles'],
+    skinNames: ['Neon Cyan', 'Sakura', 'Lava', 'Jade', 'Volt Violet', 'Gold Ink', 'Ice', 'Rose', 'Lime', 'Nebula', 'Daylight', 'Rainbow'],
+    titleNames: ['Ink Dot', 'Looper', 'Tail Hunter', 'Wave Rider', 'Land Baron', 'Neon Tyrant', 'Dominator', 'Ink Royalty'],
+    nextTitle: (t: string, v: number) => `Title "${t}" · best ${v}%`,
+    shareText: (p: string, k: number) => `I claimed ${p} in Ink Frontier with ${k} tail cuts! Come cut mine`,
+    missionHud: { occupy: (p: string) => `🎯 ${p}/15%`, kill: (k: number) => `🎯 ✂️${k}/3`, survive: (s: string) => `🎯 ⏱${s}/3:00` },
+  },
+} as const;
+type Str = typeof STR.zh;
+
+// ---------- 存档 ----------
+interface Save {
+  coins: number; best: number; games: number; totalKills: number;
+  skinsOwned: number[]; skin: number; map: number; lang: Lang; sound: boolean;
+  dailyDate: string; dailyBest: number; firstDone: boolean;
+}
+const SAVE_KEY = 'ink-frontier:save-v1';
+function loadSave(): Save {
+  const dflt: Save = { coins: 0, best: 0, games: 0, totalKills: 0, skinsOwned: [0], skin: 0, map: 0, lang: 'zh', sound: true, dailyDate: '', dailyBest: 0, firstDone: false };
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) { const p = JSON.parse(raw) as Partial<Save>; Object.assign(dflt, p); }
+  } catch { /* 坏存档回默认 */ }
+  dflt.coins = clamp(Math.floor(dflt.coins) || 0, 0, 1e9);
+  dflt.best = clamp(dflt.best || 0, 0, 100);
+  if (!Array.isArray(dflt.skinsOwned) || !dflt.skinsOwned.includes(0)) dflt.skinsOwned = [0];
+  dflt.skin = clamp(dflt.skin | 0, 0, 11); if (!dflt.skinsOwned.includes(dflt.skin)) dflt.skin = 0;
+  dflt.map = clamp(dflt.map | 0, 0, 5);
+  const q = params.get('lang');
+  if (q === 'zh' || q === 'en') dflt.lang = q;
+  return dflt;
+}
+
+// ---------- 内容：6 地图 / 12 皮肤 / 8 称号（解锁 ≥26）----------
+const MAP_UNLOCK_BEST = [0, 5, 10, 15, 20, 25];
+const SKIN_COST = [0, 100, 150, 200, 300, 500, 400, 600, 800, 1000, 1200, 2000];
+const SKIN_COLORS = [0x22d3ee, 0xff8fc7, 0xff7847, 0x2ee6a8, 0xa78bfa, 0xffd75d, 0x7dd3fc, 0xfb2c6d, 0xb6f34a, 0xe879f9, 0xf8fafc, 0xff5d8f];
+const TITLE_BEST = [0, 3, 6, 10, 15, 20, 25, 40];
+const BOT_COLORS = [0xff5d8f, 0xffb020, 0x7dffb2, 0xb18cff, 0xff7847, 0x4cc9f0, 0xf72585];
+const BOT_NAMES = ['Momo', 'Kite', 'Rex', 'Luna', 'Bolt', 'Ivy', 'Zed'];
+type Mission = 'occupy' | 'kill' | 'survive';
+type BotKind = 'greedy' | 'hunter' | 'safe';
+
+// ---------- 音效：WebAudio 合成，并发上限防破音 + BGM 分层 ----------
+class AudioEngine {
+  ctx: AudioContext | null = null; master: GainNode | null = null;
+  voices = 0; enabled = true; bgmTimer = 0; step = 0; intensity = 0;
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') void this.ctx.resume(); return; }
+    try {
+      this.ctx = new AudioContext();
+      const comp = this.ctx.createDynamicsCompressor();
+      this.master = this.ctx.createGain(); this.master.gain.value = 0.5;
+      this.master.connect(comp); comp.connect(this.ctx.destination);
+      this.startBgm();
+    } catch { /* 无音频环境静默 */ }
+  }
+  tone(freq: number, dur: number, type: OscillatorType, vol: number, slide = 0, delay = 0) {
+    if (!this.ctx || !this.master || !this.enabled || this.voices >= 10) return;
+    const t0 = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t0);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t0 + dur);
+    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g); g.connect(this.master); this.voices++;
+    o.onended = () => { this.voices--; };
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  noise(dur: number, vol: number) {
+    if (!this.ctx || !this.master || !this.enabled || this.voices >= 10) return;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400;
+    const g = this.ctx.createGain(); g.gain.value = vol;
+    src.connect(f); f.connect(g); g.connect(this.master); this.voices++;
+    src.onended = () => { this.voices--; };
+    src.start();
+  }
+  click() { this.tone(660, 0.07, 'triangle', 0.12, 220); }
+  close(tier: number) { const b = 392 * Math.pow(2, tier * 2 / 12); [0, 4, 7].forEach((s, i) => this.tone(b * Math.pow(2, s / 12), 0.22, 'triangle', 0.16, 0, i * 0.05)); if (tier >= 2) this.noise(0.35, 0.12); }
+  kill() { this.noise(0.3, 0.25); this.tone(880, 0.3, 'sawtooth', 0.1, -520); this.tone(1320, 0.25, 'triangle', 0.14, 0, 0.06); }
+  death() { this.tone(320, 0.6, 'sawtooth', 0.16, -240); this.noise(0.5, 0.2); }
+  unlock() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.15, 0, i * 0.08)); }
+  startBgm() {
+    if (this.bgmTimer) return;
+    const chords = [[110, 220, 261.6, 329.6], [87.3, 174.6, 220, 261.6], [98, 196, 246.9, 293.7], [130.8, 196, 261.6, 392]];
+    this.bgmTimer = window.setInterval(() => {
+      if (!this.enabled || !this.ctx) return;
+      const bar = Math.floor(this.step / 8) % 4, beat = this.step % 8;
+      const ch = chords[bar];
+      if (beat === 0) { this.tone(ch[0], 1.6, 'sine', 0.16); this.tone(ch[2], 1.6, 'triangle', 0.045); this.tone(ch[3], 1.6, 'triangle', 0.04); }
+      if (beat % 2 === 0) this.tone(ch[0] * 2, 0.18, 'sine', 0.07);
+      if (this.intensity > 0.25 && beat % 2 === 1) this.tone(ch[1 + (beat % 3)] * 2, 0.14, 'triangle', 0.05);
+      if (this.intensity > 0.6) this.tone(ch[1 + (this.step % 3)] * 4, 0.1, 'sine', 0.035);
+      this.step++;
+    }, 240);
+  }
+}
+
+// ---------- 实体与世界 ----------
+interface Ent {
+  id: number; name: string; color: number; kind: BotKind | 'player';
+  x: number; y: number; angle: number; desired: number; speed: number;
+  alive: boolean; trail: number[]; homeX: number; homeY: number;
+  tx: number; ty: number; phase: 'out' | 'loop' | 'home' | 'hunt' | 'script';
+  wp: { x: number; y: number }[]; think: number; respawnAt: number;
+  scripted: boolean; invulnUntil: number; lastCell: number;
+}
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number }
+interface Wave { x: number; y: number; r: number; color: number; alpha: number }
+
+const $ = (id: string) => document.getElementById(id)!;
+const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const pctStr = (f: number) => `${(f * 100).toFixed(1)}%`;
+
+class Game {
+  save = loadSave();
+  t: Str = STR[this.save.lang] as Str;
+  audio = new AudioEngine();
+  telemetry: Telemetry;
+  deviceId: string;
+  scene!: Phaser.Scene;
+  owner = new Int8Array(N * N).fill(-1);       // -2 void, -1 empty, 0..7 owner
+  trailOwner = new Int8Array(N * N).fill(-1);
+  counts = new Array(8).fill(0);
+  playable = 0;
+  ents: Ent[] = [];
+  state: 'title' | 'playing' | 'paused' | 'dead' | 'settled' = 'title';
+  rng = mulberry32(12345);
+  time = 0; timeScale = 1; slowmoUntil = 0;
+  mission: Mission = 'occupy';
+  mode: 'normal' | 'daily' = 'normal';
+  mapId = this.save.map;
+  kills = 0; maxLoop = 0; firstCloseAt = -1; reviveUsed = false; boostUntil = 0; boostReady = false;
+  dominanceOn = false; missionDone = false; settledCoins = 0; doubled = false;
+  firstRun = false; scriptSpawned = false; guideStage = 0;
+  particles: Particle[] = []; waves: Wave[] = [];
+  dirtyTex = true; dirtyCells = new Set<number>(); fullDirty = true; texImage: ImageData | null = null; onTexRefresh: (() => void) | null = null; hudAt = 0; minimapAt = 0;
+  keys = new Set<string>();
+  joyId = -1; joyOX = 0; joyOY = 0; joyAngle: number | null = null;
+  texCanvas = document.createElement('canvas');
+  gfx!: Phaser.GameObjects.Graphics;
+  nameTexts: Phaser.GameObjects.Text[] = [];
+  arrow!: Phaser.GameObjects.Triangle;
+  simMode = false; applyZoom: (() => void) | null = null;
+  deathCause: 'cut' | 'self' = 'cut';
+
+  constructor() {
+    this.texCanvas.width = N; this.texCanvas.height = N;
+    let did = '';
+    try { did = localStorage.getItem('ink-frontier:device') || ''; } catch { /* noop */ }
+    if (!did) { did = 'd' + Math.random().toString(36).slice(2, 10); try { localStorage.setItem('ink-frontier:device', did); } catch { /* noop */ } }
+    this.deviceId = did;
+    this.telemetry = new Telemetry(did);
+    this.audio.enabled = this.save.sound;
+    document.documentElement.lang = this.save.lang === 'zh' ? 'zh-CN' : 'en';
+    document.title = this.save.lang === 'zh' ? '霓虹墨域 Ink Frontier' : 'Ink Frontier';
+  }
+  persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); } catch { /* noop */ } }
+  track(type: Parameters<Telemetry['track']>[0], data: Record<string, unknown> = {}) {
+    if (this.simMode) return;
+    this.telemetry.track(type, { source: detectSource(), platform: detectPlatform(), lang: this.save.lang, internal: params.has('qa') || undefined, ...data });
+  }
+
+  // ----- 地图形状 -----
+  buildMap(mapId: number) {
+    this.owner.fill(-2); this.trailOwner.fill(-1); this.counts.fill(0); this.playable = 0; this.fullDirty = true;
+    const cx = N / 2, cy = N / 2;
+    const inCircle = (x: number, y: number, ox: number, oy: number, r: number) => (x - ox) ** 2 + (y - oy) ** 2 <= r * r;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let ok = false;
+      if (mapId === 0) ok = x >= 6 && x < N - 6 && y >= 6 && y < N - 6;
+      else if (mapId === 1) ok = inCircle(x, y, cx, cy, 84);
+      else if (mapId === 2) ok = inCircle(x, y, 55, 55, 42) || inCircle(x, y, 125, 50, 38) || inCircle(x, y, 90, 115, 46) || inCircle(x, y, 40, 130, 30) || inCircle(x, y, 140, 130, 32);
+      else if (mapId === 3) { const d = Math.hypot(x - cx, y - cy); ok = d <= 84 && d >= 36; }
+      else if (mapId === 4) {
+        ok = x >= 6 && x < N - 6 && y >= 6 && y < N - 6;
+        // 迷宫边：交错墨墙（留缺口，保证连通）
+        if (ok && x % 36 === 18 && y > 18 && y < N - 18 && (y % 54) > 10) ok = false;
+        if (ok && y % 36 === 18 && x > 18 && x < N - 18 && (x % 54) > 10) ok = false;
+      } else ok = inCircle(x, y, 48, cy, 44) || inCircle(x, y, 132, cy, 44) || (x >= 48 && x <= 132 && Math.abs(y - cy) <= 9);
+      if (ok) { this.owner[idx(x, y)] = -1; this.playable++; }
+    }
+    this.dirtyTex = true;
+  }
+  isPlayable(x: number, y: number) { return x >= 0 && y >= 0 && x < N && y < N && this.owner[idx(x, y)] !== -2; }
+  pct(id: number) { return this.playable ? this.counts[id] / this.playable : 0; }
+  rankOf(id: number) { return 1 + this.counts.filter((c, i) => i !== id && c > this.counts[id]).length; }
+
+  setOwner(cell: number, id: number) {
+    const old = this.owner[cell];
+    if (old === id) return;
+    if (old >= 0) this.counts[old]--;
+    this.owner[cell] = id;
+    if (id >= 0) this.counts[id]++;
+    this.dirtyTex = true; this.dirtyCells.add(cell);
+  }
+  grantSpawn(e: Ent, cx: number, cy: number) {
+    const h = Math.floor(SPAWN / 2);
+    for (let y = cy - h; y <= cy + h; y++) for (let x = cx - h; x <= cx + h; x++)
+      if (this.isPlayable(x, y)) { this.setOwner(idx(x, y), e.id); if (this.trailOwner[idx(x, y)] >= 0) this.trailOwner[idx(x, y)] = -1; }
+    e.homeX = cx; e.homeY = cy; e.x = cx + 0.5; e.y = cy + 0.5; e.lastCell = idx(cx, cy);
+  }
+  findSpawn(nearX: number, nearY: number, minDistFrom: Ent[]): { x: number; y: number } {
+    let best = { x: 90, y: 90 }, bestScore = -1e9;
+    for (let i = 0; i < 220; i++) {
+      const x = 12 + Math.floor(this.rng() * (N - 24)), y = 12 + Math.floor(this.rng() * (N - 24));
+      if (!this.isPlayable(x, y)) continue;
+      let clear = true;
+      for (let dy = -3; dy <= 3 && clear; dy++) for (let dx = -3; dx <= 3; dx++)
+        if (!this.isPlayable(x + dx, y + dy) || this.owner[idx(x + dx, y + dy)] >= 0) { clear = false; break; }
+      if (!clear) continue;
+      const dNear = Math.hypot(x - nearX, y - nearY);
+      let dMin = 999;
+      for (const e of minDistFrom) if (e.alive) dMin = Math.min(dMin, Math.hypot(x - e.x, y - e.y));
+      const score = Math.min(dMin, 70) * 2 - dNear;
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+    }
+    return best;
+  }
+
+  newEnt(id: number, kind: Ent['kind'], name: string, color: number): Ent {
+    return { id, kind, name, color, x: 90, y: 90, angle: 0, desired: 0, speed: PLAYER_SPEED, alive: false,
+      trail: [], homeX: 90, homeY: 90, tx: 90, ty: 90, phase: 'out', wp: [], think: 0, respawnAt: 0, scripted: false, invulnUntil: 0, lastCell: -1 };
+  }
+
+  startRun(mode: 'normal' | 'daily' = 'normal') {
+    this.mode = mode;
+    const today = new Date().toISOString().slice(0, 10);
+    if (mode === 'daily') {
+      let h = 0; for (const c of today) h = (h * 31 + c.charCodeAt(0)) | 0;
+      this.rng = mulberry32(h);
+      this.mapId = Math.abs(h) % 6;
+      this.mission = (['occupy', 'kill', 'survive'] as Mission[])[Math.abs(h >> 3) % 3];
+    } else {
+      this.rng = mulberry32(params.has('seed') ? Number(params.get('seed')) : (Math.random() * 1e9) | 0);
+      this.mapId = this.save.map;
+    }
+    this.buildMap(this.mapId);
+    this.time = 0; this.kills = 0; this.maxLoop = 0; this.firstCloseAt = -1;
+    this.reviveUsed = false; this.dominanceOn = false; this.missionDone = false; this.doubled = false;
+    this.firstRun = !this.save.firstDone && mode === 'normal';
+    this.scriptSpawned = false; this.guideStage = 0;
+    this.boostUntil = this.boostReady ? 30 : 0; this.boostReady = false;
+    this.particles = []; this.waves = [];
+    // 玩家出生：靠近中心的可玩点
+    const pSpawn = this.mapId === 3 ? { x: 90, y: 28 } : this.findSpawn(90, 90, []);
+    const player = this.newEnt(0, 'player', this.t.you, SKIN_COLORS[this.save.skin]);
+    player.alive = true; player.angle = -Math.PI / 2; player.desired = player.angle;
+    this.grantSpawn(player, pSpawn.x, pSpawn.y);
+    this.ents = [player];
+    const kinds: BotKind[] = ['greedy', 'greedy', 'greedy', 'hunter', 'hunter', 'safe', 'safe'];
+    kinds.forEach((kind, i) => {
+      const bot = this.newEnt(i + 1, kind, BOT_NAMES[i], BOT_COLORS[i]);
+      bot.speed = kind === 'hunter' ? 6.8 : kind === 'greedy' ? 6.5 : 6.2;
+      const delayed = this.firstRun && i === 6; // 首局第 7 只 28 秒路过引导切尾
+      if (!delayed) {
+        const s = this.findSpawn(90 + Math.cos(i / 7 * Math.PI * 2) * 55, 90 + Math.sin(i / 7 * Math.PI * 2) * 55, this.ents);
+        bot.alive = true; this.grantSpawn(bot, s.x, s.y);
+        bot.angle = this.rng() * Math.PI * 2; bot.desired = bot.angle;
+      }
+      this.ents.push(bot);
+    });
+    this.state = 'playing';
+    this.track('run_start', { map: this.mapId, mission: this.mission, mode, first: this.firstRun });
+    this.track('mission_choice', { mission: this.mission, mode });
+  }
+
+  // ----- 闭合占领 flood fill -----
+  closeLoop(e: Ent) {
+    const barrier = (c: number) => this.owner[c] === e.id || this.trailOwner[c] === e.id;
+    const visited = new Uint8Array(N * N);
+    const stack = new Int32Array(N * N); let sp = 0;
+    // 种子：与 void/边界相邻的可玩非屏障格（外海）
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const c = idx(x, y);
+      if (this.owner[c] === -2 || barrier(c)) continue;
+      if (x === 0 || y === 0 || x === N - 1 || y === N - 1 ||
+          this.owner[idx(x - 1, y)] === -2 || this.owner[idx(x + 1, y)] === -2 ||
+          this.owner[idx(x, y - 1)] === -2 || this.owner[idx(x, y + 1)] === -2) {
+        visited[c] = 1; stack[sp++] = c;
+      }
+    }
+    while (sp > 0) {
+      const c = stack[--sp], x = c % N, y = (c / N) | 0;
+      const nb = [x > 0 ? c - 1 : -1, x < N - 1 ? c + 1 : -1, y > 0 ? c - N : -1, y < N - 1 ? c + N : -1];
+      for (const n of nb) if (n >= 0 && !visited[n] && this.owner[n] !== -2 && !barrier(n)) { visited[n] = 1; stack[sp++] = n; }
+    }
+    let gained = 0, gx = 0, gy = 0;
+    for (let c = 0; c < N * N; c++) {
+      if (this.owner[c] === -2 || visited[c]) continue;
+      if (this.owner[c] !== e.id) { gained++; gx += c % N; gy += (c / N) | 0; }
+      if (this.trailOwner[c] >= 0 && this.trailOwner[c] !== e.id) {
+        const other = this.ents[this.trailOwner[c]];
+        if (other) other.trail = other.trail.filter(t => t !== c);
+      }
+      this.trailOwner[c] = -1;
+      this.setOwner(c, e.id);
+    }
+    for (const c of e.trail) this.trailOwner[c] = -1;
+    e.trail = [];
+    if (gained > 0) { e.homeX = gx / gained; e.homeY = gy / gained; }
+    const frac = gained / this.playable;
+    if (e.id === 0) this.onPlayerClose(frac, gained);
+    return frac;
+  }
+
+  onPlayerClose(frac: number, gained: number) {
+    const p = this.ents[0];
+    this.maxLoop = Math.max(this.maxLoop, frac);
+    if (this.firstCloseAt < 0) {
+      this.firstCloseAt = this.time;
+      this.track('first_close', { t: Math.round(this.time), frac: +frac.toFixed(4) });
+      if (this.firstRun && this.guideStage === 0) { this.guideStage = 1; this.showGuide(this.t.guideDone, 2600); }
+    }
+    const tier = frac >= BIG_LOOP ? 2 : frac >= 0.008 ? 1 : 0;
+    this.burst(p.x, p.y, p.color, [18, 48, 150][tier], tier);
+    this.audio.close(tier);
+    if (frac >= BIG_LOOP) {
+      this.waves.push({ x: p.x, y: p.y, r: 2, color: p.color, alpha: 0.85 });
+      this.banner(`${this.t.bigLoop} ${pctStr(frac)}`);
+      this.scene.cameras.main.shake(220, 0.006);
+      this.track('big_loop', { frac: +frac.toFixed(4), pct: +pctStr(this.pct(0)).slice(0, -1), rank: this.rankOf(0) });
+    }
+    if (gained >= 8) this.floatText(p.x, p.y - 2, `+${pctStr(frac)}`, '#7dffb2');
+    this.checkDominance();
+    this.checkMission();
+  }
+  checkDominance() {
+    if (!this.dominanceOn && this.pct(0) >= DOMINANCE) {
+      this.dominanceOn = true;
+      this.banner(this.t.dominance);
+      this.audio.unlock();
+      this.burst(this.ents[0].x, this.ents[0].y, 0xffd75d, 160, 2);
+    }
+  }
+  checkMission() {
+    if (this.missionDone || this.state !== 'playing') return;
+    const done = this.mission === 'occupy' ? this.pct(0) >= 0.15
+      : this.mission === 'kill' ? this.kills >= 3 : this.time >= 180;
+    if (done) {
+      this.missionDone = true;
+      this.track('mission_complete', { mission: this.mission, t: Math.round(this.time) });
+      this.settle(this.mission === 'survive' ? 'mission' : 'mission');
+    }
+  }
+
+  // ----- 击杀 / 死亡 -----
+  killEnt(victim: Ent, killer: Ent | null, selfCut = false) {
+    if (!victim.alive) return;
+    victim.alive = false;
+    for (const c of victim.trail) this.trailOwner[c] = -1;
+    victim.trail = [];
+    this.burst(victim.x, victim.y, victim.color, 110, 2);
+    if (victim.id === 0) {
+      this.deathCause = selfCut ? 'self' : 'cut';
+      this.audio.death();
+      this.scene.cameras.main.shake(300, 0.01);
+      this.track('death', { pct: +(this.pct(0) * 100).toFixed(1), t: Math.round(this.time), cause: this.deathCause, killer: killer?.name });
+      this.state = 'dead';
+      window.setTimeout(() => { if (this.state === 'dead') this.showDeath(); }, 850);
+      return; // 领地保留，等复活/结算决定
+    }
+    // 被切者 50% 领地划给击杀者（近击杀者的一半），其余清空
+    const cells: number[] = [];
+    for (let c = 0; c < N * N; c++) if (this.owner[c] === victim.id) cells.push(c);
+    if (killer) {
+      const kx = killer.x, ky = killer.y;
+      cells.sort((a, b) => ((a % N - kx) ** 2 + (((a / N) | 0) - ky) ** 2) - ((b % N - kx) ** 2 + (((b / N) | 0) - ky) ** 2));
+    }
+    const half = Math.floor(cells.length / 2);
+    cells.forEach((c, i) => this.setOwner(c, killer && i < half ? killer.id : -1));
+    victim.respawnAt = this.time + 3.5;
+    if (killer && killer.id === 0) {
+      this.kills++;
+      this.slowmoUntil = performance.now() + 300; // 慢动作 0.3s
+      this.banner(`${this.t.killBanner} ${victim.name}`);
+      this.audio.kill();
+      this.scene.cameras.main.shake(200, 0.007);
+      this.track('kill', { victim: victim.name, kills: this.kills, pct: +(this.pct(0) * 100).toFixed(1) });
+      this.checkDominance(); this.checkMission();
+    }
+  }
+  revivePlayer() {
+    const p = this.ents[0];
+    const cells: number[] = [];
+    for (let c = 0; c < N * N; c++) if (this.owner[c] === 0) cells.push(c);
+    cells.sort((a, b) => ((a % N - p.homeX) ** 2 + (((a / N) | 0) - p.homeY) ** 2) - ((b % N - p.homeX) ** 2 + (((b / N) | 0) - p.homeY) ** 2));
+    const half = Math.floor(cells.length / 2);
+    cells.forEach((c, i) => { if (i >= half) this.setOwner(c, -1); });
+    p.alive = true; p.trail = []; p.invulnUntil = this.time + 2;
+    const hx = clamp(Math.round(p.homeX), 4, N - 5), hy = clamp(Math.round(p.homeY), 4, N - 5);
+    this.grantSpawn(p, this.isPlayable(hx, hy) ? hx : 90, this.isPlayable(hx, hy) ? hy : 90);
+    p.angle = -Math.PI / 2; p.desired = p.angle;
+    this.reviveUsed = true;
+    this.state = 'playing';
+    this.burst(p.x, p.y, p.color, 90, 1);
+    this.audio.unlock();
+  }
+
+  // ----- 机器人 AI：3 贪心 / 2 猎手 / 2 保守 -----
+  botThink(e: Ent) {
+    const player = this.ents[0];
+    const noHuntPlayer = this.firstRun && this.time < 60;
+    // 威胁：敌头靠近我的尾迹 → 回家
+    if (e.trail.length > 6) {
+      for (const o of this.ents) {
+        if (o.id === e.id || !o.alive) continue;
+        if (o.id === 0 && noHuntPlayer) continue;
+        const d = Math.hypot(o.x - e.x, o.y - e.y);
+        if (d < 17 && e.phase !== 'home') { e.phase = 'home'; e.wp = []; }
+        if (d < 26 && e.trail.length > 10 && e.phase !== 'home') {
+          const mid = e.trail[Math.floor(e.trail.length / 2)];
+          const toTrail = Math.atan2(((mid / N) | 0) - o.y, (mid % N) - o.x);
+          if (Math.abs(angDiff(o.angle, toTrail)) < 0.7) { e.phase = 'home'; e.wp = []; }
+        }
+      }
+    }
+    if (e.phase === 'script') return;
+    if (e.phase === 'home') {
+      e.tx = e.homeX; e.ty = e.homeY;
+      if (e.trail.length === 0) e.phase = 'out';
+      return;
+    }
+    // 猎手 / 主宰围攻：追最近敌尾迹
+    const aggressive = e.kind === 'hunter' || (this.dominanceOn && this.time > 60);
+    if (aggressive && e.trail.length < 26) {
+      let bestC = -1, bestD = this.dominanceOn ? 55 : 25;
+      for (const o of this.ents) {
+        if (o.id === e.id || !o.alive || o.trail.length < 4) continue;
+        if (o.id === 0 && noHuntPlayer) continue;
+        if (this.dominanceOn && o.id !== 0 && this.rng() < 0.7) continue;
+        for (let i = 0; i < o.trail.length; i += 3) {
+          const c = o.trail[i], d = Math.hypot((c % N) - e.x, ((c / N) | 0) - e.y);
+          if (d < bestD) { bestD = d; bestC = c; }
+        }
+      }
+      if (bestC >= 0) { e.phase = 'hunt'; e.tx = (bestC % N) + 0.5; e.ty = ((bestC / N) | 0) + 0.5; return; }
+      if (e.phase === 'hunt') e.phase = e.trail.length ? 'home' : 'out';
+    }
+    if (e.phase === 'hunt') { e.phase = e.trail.length ? 'home' : 'out'; }
+    if (e.trail.length === 0 && e.phase !== 'loop') {
+      // 出门圈地：选方向+距离，按类型贪心程度
+      const dist = e.kind === 'greedy' ? 13 + this.rng() * 11 : e.kind === 'safe' ? 7 + this.rng() * 7 : 10 + this.rng() * 8;
+      let ang = this.rng() * Math.PI * 2;
+      // 朝地图中心偏置，避免贴边
+      const toC = Math.atan2(90 - e.y, 90 - e.x);
+      if (Math.hypot(e.x - 90, e.y - 90) > 52) ang = toC + (this.rng() - 0.5) * 1.6;
+      const turn = this.rng() < 0.5 ? 1 : -1;
+      const ex = clamp(e.x + Math.cos(ang) * dist, 10, N - 10), ey = clamp(e.y + Math.sin(ang) * dist, 10, N - 10);
+      const px = -Math.sin(ang) * turn, py = Math.cos(ang) * turn;
+      e.wp = [
+        { x: ex, y: ey },
+        { x: clamp(ex + px * dist * 0.85, 10, N - 10), y: clamp(ey + py * dist * 0.85, 10, N - 10) },
+        { x: clamp(e.x + px * dist * 0.85, 10, N - 10), y: clamp(e.y + py * dist * 0.85, 10, N - 10) },
+      ];
+      e.phase = 'loop';
+    }
+    if (e.phase === 'loop') {
+      const cap = e.kind === 'greedy' ? 75 : e.kind === 'safe' ? 40 : 58;
+      if (e.trail.length > cap) { e.phase = 'home'; e.wp = []; return; }
+      while (e.wp.length && Math.hypot(e.wp[0].x - e.x, e.wp[0].y - e.y) < 3.2) e.wp.shift();
+      if (!e.wp.length) { e.phase = 'home'; return; }
+      e.tx = e.wp[0].x; e.ty = e.wp[0].y;
+    }
+  }
+
+  stepEnt(e: Ent, dt: number) {
+    if (!e.alive) return;
+    // 转向平滑插值
+    const turnRate = e.id === 0 ? 5.2 : 3.6;
+    e.angle += clamp(angDiff(e.desired, e.angle), -turnRate * dt, turnRate * dt);
+    let speed = e.speed;
+    if (e.id === 0) {
+      if (this.dominanceOn) speed *= 1.15;
+      if (this.time < this.boostUntil) speed *= 1.2;
+    }
+    if (e.scripted) speed = 3.2;
+    const steps = Math.max(1, Math.ceil(speed * dt / 0.4));
+    const sdt = dt / steps;
+    for (let s = 0; s < steps && e.alive; s++) {
+      let nx = e.x + Math.cos(e.angle) * speed * sdt;
+      let ny = e.y + Math.sin(e.angle) * speed * sdt;
+      // void/边界：滑墙转向
+      if (!this.isPlayable(Math.floor(nx), Math.floor(ny))) {
+        const toC = Math.atan2(90 - e.y, 90 - e.x);
+        e.angle += clamp(angDiff(toC, e.angle), -2.4 * sdt * 4, 2.4 * sdt * 4);
+        if (e.id !== 0) e.desired = toC;
+        nx = e.x + Math.cos(e.angle) * speed * sdt;
+        ny = e.y + Math.sin(e.angle) * speed * sdt;
+        if (!this.isPlayable(Math.floor(nx), Math.floor(ny))) { nx = e.x; ny = e.y; e.angle += 0.6; if (e.id !== 0) e.desired = e.angle; }
+      }
+      e.x = clamp(nx, 1, N - 1); e.y = clamp(ny, 1, N - 1);
+      const cell = idx(Math.floor(e.x), Math.floor(e.y));
+      if (cell === e.lastCell) continue;
+      const prev = e.lastCell; e.lastCell = cell;
+      this.enterCell(e, cell, prev);
+    }
+  }
+
+  enterCell(e: Ent, cell: number, prev: number) {
+    if (this.owner[cell] === -2) return;
+    const tOwner = this.trailOwner[cell];
+    // 切尾：踩到他人尾迹
+    if (tOwner >= 0 && tOwner !== e.id) {
+      const victim = this.ents[tOwner];
+      const noHuntPlayer = this.firstRun && this.time < 60;
+      if (victim.id === 0 && e.id !== 0 && noHuntPlayer) {
+        // 首局 60 秒机器人不猎杀玩家：绕开（不判定）
+      } else if (victim.alive && this.time >= victim.invulnUntil) {
+        this.killEnt(victim, e);
+        if (!e.alive) return;
+      }
+    }
+    // 自切：踩到自己旧尾迹（非相邻格）
+    if (tOwner === e.id && cell !== prev && this.time >= e.invulnUntil) {
+      const posInTrail = e.trail.indexOf(cell);
+      if (posInTrail >= 0 && posInTrail < e.trail.length - 3) { this.killEnt(e, null, true); return; }
+    }
+    if (this.owner[cell] === e.id) {
+      if (e.trail.length > 0) this.closeLoop(e);
+    } else if (tOwner !== e.id) {
+      this.trailOwner[cell] = e.id;
+      e.trail.push(cell);
+    }
+  }
+
+  updateSim(dt: number) {
+    if (this.state !== 'playing') return;
+    this.time += dt;
+    // 首局 28 秒：慢速机器人路过玩家领地边，引导切尾
+    if (this.firstRun && !this.scriptSpawned && this.time >= 28) {
+      this.scriptSpawned = true;
+      const bot = this.ents[7]; const p = this.ents[0];
+      const sx = clamp(Math.round(p.homeX) - 22, 10, N - 40);
+      const sy = clamp(Math.round(p.homeY) - 13, 10, N - 10);
+      bot.alive = true; bot.scripted = true; bot.phase = 'script';
+      this.grantSpawn(bot, sx, sy);
+      bot.angle = 0; bot.desired = 0; bot.tx = sx + 46; bot.ty = sy;
+      if (this.guideStage < 2) { this.guideStage = 2; this.showGuide(this.t.guideCut, 6000); }
+    }
+    for (const e of this.ents) {
+      if (!e.alive) {
+        if (e.id !== 0 && this.time >= e.respawnAt && e.respawnAt > 0) {
+          const s = this.findSpawn(90, 90, this.ents);
+          e.alive = true; e.scripted = false; e.phase = 'out'; e.wp = [];
+          this.grantSpawn(e, s.x, s.y);
+          e.angle = this.rng() * Math.PI * 2; e.desired = e.angle;
+        }
+        continue;
+      }
+      if (e.id !== 0 || this.simMode) {
+        e.think -= dt;
+        if (e.think <= 0) { e.think = 0.22; this.botThink(e); }
+        if (e.scripted) {
+          e.desired = Math.atan2(e.ty - e.y, e.tx - e.x);
+          if (Math.hypot(e.tx - e.x, e.ty - e.y) < 3) { e.scripted = false; e.phase = 'home'; }
+        } else {
+          e.desired = Math.atan2(e.ty - e.y, e.tx - e.x);
+        }
+        // 机器人避开他人尾迹（猎手猎杀中除外）：别白送
+        if (e.id !== 0 && e.phase !== 'hunt' && !e.scripted) {
+          const ax = Math.floor(e.x + Math.cos(e.desired) * 2.6), ay = Math.floor(e.y + Math.sin(e.desired) * 2.6);
+          if (this.isPlayable(ax, ay)) { const to = this.trailOwner[idx(ax, ay)]; if (to >= 0 && to !== e.id) e.desired += 1.1; }
+        }
+        // 首局机器人避开玩家尾迹（不主动猎杀的执行层）
+        if (e.id !== 0 && this.firstRun && this.time < 60) {
+          const aheadX = Math.floor(e.x + Math.cos(e.desired) * 3), aheadY = Math.floor(e.y + Math.sin(e.desired) * 3);
+          if (this.isPlayable(aheadX, aheadY) && this.trailOwner[idx(aheadX, aheadY)] === 0) e.desired += 1.2;
+        }
+      }
+      this.stepEnt(e, dt);
+      if (this.state !== 'playing') return;
+    }
+    if (this.pct(0) >= WIN_PCT) { this.settle('win'); return; }
+    this.checkMission();
+    if (this.state === 'playing' && this.time >= TIME_LIMIT) this.settle('time');
+  }
+
+  settle(reason: 'win' | 'mission' | 'time' | 'dead' | 'quit') {
+    if (this.state === 'settled') return;
+    const wasDead = reason === 'dead' || reason === 'quit';
+    this.state = 'settled';
+    const p = this.pct(0);
+    let coins = Math.round(p * 1000) + this.kills * 50 + Math.round(this.maxLoop * 500);
+    if (wasDead) coins = Math.round(coins * 0.6); // 失败发币打折，防刷
+    if (this.missionDone) coins *= 2;
+    if (reason === 'win') coins += 300;
+    this.settledCoins = coins; this.doubled = false;
+    this.save.coins += coins;
+    this.save.games++;
+    this.save.totalKills += this.kills;
+    const pct100 = p * 100;
+    const isBest = pct100 > this.save.best;
+    if (isBest) this.save.best = Math.round(pct100 * 10) / 10;
+    if (this.mode === 'daily') {
+      const today = new Date().toISOString().slice(0, 10);
+      if (this.save.dailyDate !== today) { this.save.dailyDate = today; this.save.dailyBest = 0; }
+      this.save.dailyBest = Math.max(this.save.dailyBest, Math.round(pct100 * 10) / 10);
+    }
+    this.save.firstDone = true;
+    this.persist();
+    this.track('run_end', { reason, pct: +pct100.toFixed(1), kills: this.kills, t: Math.round(this.time),
+      maxLoop: +(this.maxLoop * 100).toFixed(1), mission: this.mission, missionDone: this.missionDone, mode: this.mode, coins });
+    if (!this.simMode) this.showSettle(reason, isBest);
+  }
+
+  // ----- 特效（分级：小圈克制、大圈/切尾炸）-----
+  burst(x: number, y: number, color: number, count: number, tier: number) {
+    if (this.simMode) return;
+    for (let i = 0; i < count && this.particles.length < 650; i++) {
+      const a = Math.random() * Math.PI * 2, sp = (2 + Math.random() * (5 + tier * 5));
+      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 0, max: 0.5 + Math.random() * (0.5 + tier * 0.35), color: Math.random() < 0.25 ? 0xffffff : color,
+        size: 2.5 + Math.random() * (3 + tier * 2.5) });
+    }
+  }
+  floatText(x: number, y: number, text: string, color: string) {
+    if (this.simMode || !this.scene) return;
+    const ft = this.scene.add.text(x * CELL, y * CELL, text, { fontSize: '30px', fontStyle: 'bold', color })
+      .setOrigin(0.5).setDepth(30).setShadow(0, 0, '#000', 6, true, true);
+    this.scene.tweens.add({ targets: ft, y: ft.y - 70, alpha: 0, duration: 1100, onComplete: () => ft.destroy() });
+  }
+  banner(text: string) {
+    if (this.simMode) return;
+    const b = $('banner'); b.textContent = text;
+    b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  }
+  toast(text: string) {
+    const el = $('toast'); el.textContent = text; el.classList.add('on');
+    window.setTimeout(() => el.classList.remove('on'), 2400);
+  }
+  guideTimer = 0;
+  showGuide(text: string, ms: number) {
+    const g = $('guide'); g.textContent = text; g.classList.add('on');
+    window.clearTimeout(this.guideTimer);
+    this.guideTimer = window.setTimeout(() => g.classList.remove('on'), ms);
+  }
+
+  // ----- 渲染 -----
+  refreshTerritoryTexture() {
+    const ctx = this.texCanvas.getContext('2d')!;
+    if (!this.texImage) this.texImage = ctx.createImageData(N, N);
+    const img = this.texImage;
+    const rgb = (hex: number) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+    const palette = this.ents.map(e => rgb(e.color));
+    const paint = (c: number) => {
+      const o = this.owner[c], p = c * 4;
+      if (o === -2) { img.data[p] = 4; img.data[p + 1] = 6; img.data[p + 2] = 14; }
+      else if (o === -1) { img.data[p] = 13; img.data[p + 1] = 19; img.data[p + 2] = 46; }
+      else { const [r, g, b] = palette[o] || [255, 255, 255]; img.data[p] = r * 0.7; img.data[p + 1] = g * 0.7; img.data[p + 2] = b * 0.7; }
+      img.data[p + 3] = 255;
+    };
+    if (this.fullDirty || this.dirtyCells.size > 9000) { for (let c = 0; c < N * N; c++) paint(c); this.fullDirty = false; }
+    else for (const c of this.dirtyCells) paint(c);
+    this.dirtyCells.clear();
+    ctx.putImageData(img, 0, 0);
+    if (this.onTexRefresh) this.onTexRefresh();
+    this.dirtyTex = false;
+  }
+  drawWorld(dt: number) {
+    const g = this.gfx; g.clear();
+    // 尾迹发光
+    for (const e of this.ents) {
+      if (!e.alive || e.trail.length === 0) continue;
+      const pts = e.trail.map(c => ({ x: ((c % N) + 0.5) * CELL, y: (((c / N) | 0) + 0.5) * CELL }));
+      pts.push({ x: e.x * CELL, y: e.y * CELL });
+      const glowW = e.id === 0 && this.dominanceOn ? 22 : 15;
+      for (const [w, a, col] of [[glowW, 0.2, e.color], [11, 0.9, e.color], [4, 0.95, 0xffffff]] as const) {
+        g.lineStyle(w, col, a); g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
+        for (const pt of pts) g.lineTo(pt.x, pt.y);
+        g.strokePath();
+      }
+    }
+    // 墨浪
+    this.waves = this.waves.filter(w => w.alpha > 0.02);
+    for (const w of this.waves) {
+      w.r += dt * 55; w.alpha *= Math.pow(0.25, dt);
+      g.lineStyle(26, w.color, w.alpha * 0.5); g.strokeCircle(w.x * CELL, w.y * CELL, w.r * CELL);
+      g.lineStyle(8, 0xffffff, w.alpha * 0.7); g.strokeCircle(w.x * CELL, w.y * CELL, w.r * CELL);
+    }
+    // 头
+    for (const e of this.ents) {
+      const nt = this.nameTexts[e.id];
+      if (!e.alive) { if (nt) nt.setVisible(false); continue; }
+      const x = e.x * CELL, y = e.y * CELL;
+      const blink = this.time < e.invulnUntil && Math.floor(this.time * 8) % 2 === 0;
+      g.fillStyle(e.color, blink ? 0.35 : 0.3); g.fillCircle(x, y, 24);
+      g.fillStyle(e.color, blink ? 0.5 : 1); g.fillCircle(x, y, 13);
+      g.fillStyle(0xffffff, 1); g.fillCircle(x + Math.cos(e.angle) * 5, y + Math.sin(e.angle) * 5, 5.5);
+      g.fillStyle(0x0a0f24, 1); g.fillCircle(x + Math.cos(e.angle) * 7, y + Math.sin(e.angle) * 7, 2.6);
+      if (nt) { nt.setVisible(true); nt.setPosition(x, y - 34); const nm = e.id === 0 ? this.t.you : e.name; if (nt.text !== nm) nt.setText(nm); }
+      // 移动粒子拖尾（皮肤粒子）
+      if (Math.random() < 0.55 && this.particles.length < 650)
+        this.particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2,
+          life: 0, max: 0.45, color: e.color, size: 2 + Math.random() * 2.5 });
+    }
+    // 粒子
+    this.particles = this.particles.filter(p => p.life < p.max);
+    for (const p of this.particles) {
+      p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.94; p.vy *= 0.94;
+      g.fillStyle(p.color, 1 - p.life / p.max);
+      g.fillCircle(p.x * CELL, p.y * CELL, p.size * (1 - p.life / p.max * 0.5));
+    }
+    // 首局箭头引导
+    const p = this.ents[0];
+    let showArrow = false;
+    if (this.state === 'playing' && this.firstRun && p?.alive) {
+      let tx = 0, ty = 0;
+      if (this.guideStage === 0 && this.firstCloseAt < 0) { tx = p.homeX + 9; ty = p.homeY - 9; showArrow = true; }
+      else if (this.guideStage === 2 && this.ents[7]?.alive && this.ents[7].trail.length > 3) {
+        const c = this.ents[7].trail[Math.floor(this.ents[7].trail.length / 2)];
+        tx = (c % N) + 0.5; ty = ((c / N) | 0) + 0.5; showArrow = true;
+      }
+      if (showArrow) {
+        const a = Math.atan2(ty - p.y, tx - p.x);
+        const ax = (p.x + Math.cos(a) * 3.4) * CELL, ay = (p.y + Math.sin(a) * 3.4) * CELL;
+        this.arrow.setVisible(true); this.arrow.setPosition(ax, ay); this.arrow.setRotation(a + Math.PI / 2);
+        this.arrow.setScale(1 + Math.sin(performance.now() / 160) * 0.18);
+      }
+    }
+    if (!showArrow) this.arrow.setVisible(false);
+  }
+
+  updateHud(now: number) {
+    if (now - this.hudAt < 150) return;
+    this.hudAt = now;
+    const p = this.pct(0);
+    $('pct').textContent = pctStr(p);
+    ($('pct') as HTMLElement).style.color = this.dominanceOn ? '#ffd75d' : '';
+    $('rank').textContent = `${this.t.rank(this.rankOf(0))} · ${this.t.best} ${this.save.best.toFixed(1)}%`;
+    $('timer').textContent = fmtTime(Math.max(0, TIME_LIMIT - this.time));
+    $('kills').textContent = this.t.kills(this.kills);
+    $('mission').textContent = this.mission === 'occupy' ? this.t.missionHud.occupy(pctStr(p))
+      : this.mission === 'kill' ? this.t.missionHud.kill(this.kills)
+      : this.t.missionHud.survive(fmtTime(Math.min(180, this.time)));
+    $('coins-hud').textContent = `🪙 ${this.save.coins}`;
+    const sorted = [...this.ents].sort((a, b) => this.counts[b.id] - this.counts[a.id]).slice(0, 5);
+    $('board').innerHTML = sorted.map(e =>
+      `<div style="${e.id === 0 ? 'color:#fff' : 'color:#9db8d6'}"><span>${e.id === 0 ? this.t.you : e.name}</span>` +
+      `<span class="dot" style="color:#${e.color.toString(16).padStart(6, '0')};background:#${e.color.toString(16).padStart(6, '0')}"></span>` +
+      `<span>${pctStr(this.pct(e.id))}</span></div>`).join('');
+    if (now - this.minimapAt > 400) {
+      this.minimapAt = now;
+      const mm = $('minimap') as HTMLCanvasElement;
+      const mctx = mm.getContext('2d')!;
+      mctx.imageSmoothingEnabled = false;
+      mctx.drawImage(this.texCanvas, 0, 0, mm.width, mm.height);
+      for (const e of this.ents) if (e.alive) {
+        mctx.fillStyle = '#fff';
+        mctx.beginPath(); mctx.arc(e.x / N * mm.width, e.y / N * mm.height, e.id === 0 ? 3.4 : 2.2, 0, 7); mctx.fill();
+      }
+    }
+    this.audio.intensity = clamp(p / DOMINANCE, 0, 1);
+  }
+
+  // ----- 面板 UI（图标+数字，文字克制）-----
+  panel(html: string) {
+    $('panel-root').innerHTML = `<div class="panel on" id="panel"><div class="sheet">${html}</div></div>`;
+  }
+  closePanel() { $('panel-root').innerHTML = ''; }
+  on(id: string, fn: () => void) { const el = document.getElementById(id); if (el) el.addEventListener('click', () => { this.audio.init(); this.audio.click(); fn(); }); }
+  topBar() {
+    return `<div class="topbar"><span class="coin-pill">🪙 ${this.save.coins}</span>
+      <span><button class="mini-btn" id="btn-lang">${this.save.lang === 'zh' ? 'EN' : '中文'}</button>
+      <button class="mini-btn" id="btn-sound2">${this.save.sound ? '🔊' : '🔇'}</button></span></div>`;
+  }
+  bindTopBar(refresh: () => void) {
+    this.on('btn-lang', () => {
+      this.save.lang = this.save.lang === 'zh' ? 'en' : 'zh';
+      this.t = STR[this.save.lang] as Str;
+      document.documentElement.lang = this.save.lang === 'zh' ? 'zh-CN' : 'en';
+      this.persist(); this.track('lang_switch', { lang: this.save.lang });
+      refresh();
+    });
+    this.on('btn-sound2', () => { this.toggleSound(); refresh(); });
+  }
+  toggleSound() {
+    this.save.sound = !this.save.sound;
+    this.audio.enabled = this.save.sound;
+    this.persist();
+    $('btn-sound').textContent = this.save.sound ? '🔊' : '🔇';
+  }
+  titleIdx() { let i = 0; TITLE_BEST.forEach((v, j) => { if (this.save.best >= v) i = j; }); return i; }
+
+  showTitle() {
+    this.state = 'title'; this.applyZoom?.();
+    $('hud').classList.remove('on');
+    const t = this.t, ti = this.titleIdx();
+    const next = ti < 7 ? `<div class="sub">🏅 ${t.nextTitle(t.titleNames[ti + 1], TITLE_BEST[ti + 1])}</div>` : '';
+    const missions: [Mission, string, string][] = [
+      ['occupy', '🗺️', t.missionOccupy], ['kill', '✂️', t.missionKill], ['survive', '⏱️', t.missionSurvive]];
+    this.panel(`
+      ${this.topBar()}
+      <h1>${t.title}</h1>
+      <div class="sub">${t.sub} · 🏅 ${t.titleNames[ti]} · ${t.best} ${this.save.best.toFixed(1)}%</div>
+      <div class="cards">${missions.map(([m, ic, tx]) =>
+        `<button class="card ${this.mission === m ? 'sel' : ''}" data-mission="${m}"><span class="ic">${ic}</span><span class="tx">${tx}</span><span class="rw">${t.reward2x}</span></button>`).join('')}
+      </div>
+      <button class="big-btn" id="btn-start">${t.start}</button>
+      <button class="ghost-btn" id="btn-boost">${this.boostReady ? t.boostOn : '📤 ' + t.boost}</button>
+      <div class="title-icons">
+        <button id="btn-daily"><span class="ic">📅</span>${t.daily}</button>
+        <button id="btn-skins"><span class="ic">🎨</span>${t.skins}</button>
+        <button id="btn-maps"><span class="ic">🗺️</span>${t.maps}</button>
+      </div>${next}`);
+    this.bindTopBar(() => this.showTitle());
+    document.querySelectorAll('[data-mission]').forEach(el => el.addEventListener('click', () => {
+      this.audio.init(); this.audio.click();
+      this.mission = (el as HTMLElement).dataset.mission as Mission;
+      this.showTitle();
+    }));
+    this.on('btn-start', () => this.beginRun('normal'));
+    this.on('btn-boost', async () => {
+      if (this.boostReady) return;
+      if (await this.shareResult()) { this.boostReady = true; this.track('share_reward', { kind: 'boost' }); this.showTitle(); }
+    });
+    this.on('btn-daily', () => this.showDaily());
+    this.on('btn-skins', () => this.showSkins());
+    this.on('btn-maps', () => this.showMaps());
+  }
+  beginRun(mode: 'normal' | 'daily') {
+    this.state = 'playing'; this.applyZoom?.();
+    this.closePanel();
+    $('hud').classList.add('on');
+    this.startRun(mode);
+    if (this.firstRun) this.showGuide(this.t.guideOut, 9000);
+    this.snapCamera();
+  }
+  showSkins() {
+    const t = this.t;
+    this.panel(`${this.topBar()}<h2>🎨 ${t.skins}</h2>
+      <div class="grid">${SKIN_COLORS.map((c, i) => {
+        const owned = this.save.skinsOwned.includes(i);
+        const col = '#' + c.toString(16).padStart(6, '0');
+        return `<button class="tile ${this.save.skin === i ? 'sel' : ''} ${owned ? '' : 'lock'}" data-skin="${i}">
+          <div class="sw" style="background:${col};color:${col}"></div>${t.skinNames[i]}<br>
+          <span class="cost">${this.save.skin === i ? '✔ ' + t.selected : owned ? t.owned : t.buy(SKIN_COST[i])}</span></button>`;
+      }).join('')}</div>
+      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`);
+    this.bindTopBar(() => this.showSkins());
+    document.querySelectorAll('[data-skin]').forEach(el => el.addEventListener('click', () => {
+      this.audio.init();
+      const i = Number((el as HTMLElement).dataset.skin);
+      if (this.save.skinsOwned.includes(i)) { this.save.skin = i; this.audio.click(); this.setupTitleWorld(); }
+      else if (this.save.coins >= SKIN_COST[i]) {
+        this.save.coins -= SKIN_COST[i]; this.save.skinsOwned.push(i); this.save.skin = i;
+        this.audio.unlock(); this.toast(`${this.t.unlocked} 🎨 ${this.t.skinNames[i]}`);
+        this.track('unlock', { kind: 'skin', id: i });
+      } else { this.toast(this.t.notEnough); return; }
+      this.persist(); this.showSkins();
+    }));
+    this.on('btn-back', () => this.showTitle());
+  }
+  showMaps() {
+    const t = this.t, icons = ['⬛', '⭕', '🏝️', '💍', '🧩', '🏝️🏝️'];
+    this.panel(`${this.topBar()}<h2>🗺️ ${t.maps}</h2>
+      <div class="grid maps">${icons.map((ic, i) => {
+        const unlocked = this.save.best >= MAP_UNLOCK_BEST[i];
+        return `<button class="tile ${this.save.map === i ? 'sel' : ''} ${unlocked ? '' : 'lock'}" data-map="${i}">
+          <div style="font-size:34px">${unlocked ? ic : '🔒'}</div>${t.mapNames[i]}<br>
+          <span class="cost">${this.save.map === i ? '✔ ' + t.selected : unlocked ? '' : t.lockedBest(MAP_UNLOCK_BEST[i])}</span></button>`;
+      }).join('')}</div>
+      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`);
+    this.bindTopBar(() => this.showMaps());
+    document.querySelectorAll('[data-map]').forEach(el => el.addEventListener('click', () => {
+      this.audio.init();
+      const i = Number((el as HTMLElement).dataset.map);
+      if (this.save.best >= MAP_UNLOCK_BEST[i]) {
+        this.save.map = i; this.persist(); this.audio.click();
+        this.buildMap(i); this.setupTitleWorld();
+        this.showMaps();
+      } else this.toast(this.t.lockedBest(MAP_UNLOCK_BEST[i]));
+    }));
+    this.on('btn-back', () => this.showTitle());
+  }
+  showDaily() {
+    const t = this.t;
+    const today = new Date().toISOString().slice(0, 10);
+    let h = 0; for (const c of today) h = (h * 31 + c.charCodeAt(0)) | 0;
+    const rng = mulberry32(h ^ 0x9e37);
+    const rows = BOT_NAMES.map(name => ({ name, pct: Math.round((4 + rng() * 16) * 10) / 10 }));
+    const myBest = this.save.dailyDate === today ? this.save.dailyBest : 0;
+    rows.push({ name: t.you, pct: myBest });
+    rows.sort((a, b) => b.pct - a.pct);
+    this.panel(`${this.topBar()}<h2>${t.dailyTitle}</h2>
+      <div class="sub">${t.dailySub} · ${t.dailyBest} ${myBest.toFixed(1)}%</div>
+      ${rows.map((r, i) => `<div class="lb-row ${r.name === t.you ? 'me' : ''}"><span>${['🥇', '🥈', '🥉'][i] || `${i + 1}.`} ${r.name}</span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}
+      <button class="big-btn" id="btn-daily-start">${t.dailyStart}</button>
+      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`);
+    this.bindTopBar(() => this.showDaily());
+    this.on('btn-daily-start', () => this.beginRun('daily'));
+    this.on('btn-back', () => this.showTitle());
+  }
+  showPause() {
+    const t = this.t;
+    this.panel(`<h2>${t.pause}</h2>
+      <button class="big-btn" id="btn-resume">${t.resume}</button>
+      <button class="ghost-btn" id="btn-sound3">${this.save.sound ? '🔊' : '🔇'}</button>
+      <button class="ghost-btn" id="btn-quit">${t.quit}</button>`);
+    this.on('btn-resume', () => { this.closePanel(); this.state = 'playing'; });
+    this.on('btn-sound3', () => { this.toggleSound(); this.showPause(); });
+    this.on('btn-quit', () => this.settle('quit'));
+  }
+  showDeath() {
+    const t = this.t;
+    this.panel(`<h2>${this.deathCause === 'self' ? t.selfDied : t.died}</h2>
+      <div class="stats">
+        <div class="stat"><div class="v">${pctStr(this.pct(0))}</div><div class="k">${t.statPct}</div></div>
+        <div class="stat"><div class="v">✂️${this.kills}</div><div class="k">${t.statKills}</div></div>
+        <div class="stat"><div class="v">${fmtTime(this.time)}</div><div class="k">${t.statTime}</div></div>
+      </div>
+      ${this.reviveUsed ? '' : `<button class="big-btn pink" id="btn-revive">${t.revive}</button>`}
+      <button class="ghost-btn" id="btn-settle">${t.settle}</button>`);
+    this.on('btn-revive', async () => {
+      this.track('revive_click', { pct: +(this.pct(0) * 100).toFixed(1) });
+      if (await this.shareResult()) {
+        this.track('share_reward', { kind: 'revive' });
+        this.closePanel(); this.revivePlayer();
+      }
+    });
+    this.on('btn-settle', () => this.settle('dead'));
+  }
+  showSettle(reason: string, isBest: boolean) {
+    const t = this.t;
+    const title = reason === 'win' ? t.resultWin : reason === 'mission' ? t.resultMission
+      : reason === 'time' ? t.resultTime : t.resultDead;
+    const ti = this.titleIdx();
+    this.panel(`<h2>${title}</h2>
+      <div class="sub">🏅 ${t.titleNames[ti]}${isBest ? ' · ' + t.newBest : ''} · ${t.best} ${this.save.best.toFixed(1)}%</div>
+      <div class="stats">
+        <div class="stat"><div class="v" id="st-pct">${pctStr(this.pct(0))}</div><div class="k">${t.statPct}</div></div>
+        <div class="stat"><div class="v">✂️${this.kills}</div><div class="k">${t.statKills}</div></div>
+        <div class="stat"><div class="v">${fmtTime(this.time)}</div><div class="k">${t.statTime}</div></div>
+        <div class="stat"><div class="v" id="st-coins" style="color:#ffd75d">🪙${this.settledCoins}</div><div class="k">${t.statCoins}</div></div>
+      </div>
+      <button class="big-btn" id="btn-again">${t.again}</button>
+      ${this.doubled ? '' : `<button class="ghost-btn" id="btn-double">${t.double}</button>`}
+      <div class="row">
+        <button class="ghost-btn" id="btn-settle-skins">🎨 ${t.skins}</button>
+        <button class="ghost-btn" id="btn-settle-home">${t.home}</button>
+      </div>`);
+    this.audio.unlock();
+    this.burst(this.ents[0].x, this.ents[0].y, 0xffd75d, 80, 1);
+    this.on('btn-again', () => {
+      this.track('restart', { games: this.save.games });
+      // 插屏位：每 2 局结算后 1 次（无 SDK 改分享卡，可跳过）
+      if (this.save.games % 2 === 0) this.showPromo(() => this.beginRun(this.mode));
+      else this.beginRun(this.mode);
+    });
+    this.on('btn-double', async () => {
+      if (this.doubled) return;
+      if (await this.shareResult()) {
+        this.doubled = true;
+        this.save.coins += this.settledCoins;
+        this.settledCoins *= 2;
+        this.persist();
+        this.track('share_reward', { kind: 'double' });
+        this.toast(t.doubled);
+        this.showSettle(reason, isBest);
+      }
+    });
+    this.on('btn-settle-skins', () => this.showSkins());
+    this.on('btn-settle-home', () => { this.setupTitleWorld(); this.showTitle(); });
+  }
+  showPromo(next: () => void) {
+    const t = this.t;
+    this.panel(`<h2>${t.promoTitle}</h2><div class="sub">${t.promoSub}</div>
+      <div class="stats"><div class="stat"><div class="v">${pctStr(this.pct(0))}</div><div class="k">${t.statPct}</div></div>
+      <div class="stat"><div class="v">✂️${this.kills}</div><div class="k">${t.statKills}</div></div></div>
+      <button class="big-btn pink" id="btn-promo-share">📤 ${t.promoBtn}</button>
+      <button class="ghost-btn" id="btn-promo-skip">${t.promoSkip}</button>`);
+    this.on('btn-promo-share', async () => { await this.shareResult(); this.track('share_reward', { kind: 'promo' }); next(); });
+    this.on('btn-promo-skip', next);
+  }
+  async shareResult(): Promise<boolean> {
+    const text = this.t.shareText(pctStr(this.pct(0)), this.kills);
+    const url = location.href.split('?')[0];
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Ink Frontier', text, url }); this.toast(this.t.shared); return true; }
+      throw new Error('no share');
+    } catch {
+      try { await navigator.clipboard.writeText(`${text} ${url}`); this.toast(this.t.copied); return true; }
+      catch { this.toast(this.t.copied); return true; }
+    }
+  }
+
+  // ----- 标题背景世界 -----
+  setupTitleWorld() {
+    this.buildMap(this.save.map);
+    this.ents = [];
+    const player = this.newEnt(0, 'player', this.t.you, SKIN_COLORS[this.save.skin]);
+    player.alive = true;
+    const s = this.mapId === 3 || this.save.map === 3 ? { x: 90, y: 28 } : { x: 90, y: 90 };
+    this.grantSpawn(player, s.x, s.y);
+    this.ents.push(player);
+    const kinds: BotKind[] = ['greedy', 'greedy', 'greedy', 'hunter', 'hunter', 'safe', 'safe'];
+    kinds.forEach((kind, i) => {
+      const bot = this.newEnt(i + 1, kind, BOT_NAMES[i], BOT_COLORS[i]);
+      bot.alive = true;
+      const bs = this.findSpawn(90 + Math.cos(i / 7 * Math.PI * 2) * 30, 90 + Math.sin(i / 7 * Math.PI * 2) * 30, this.ents);
+      this.grantSpawn(bot, bs.x, bs.y);
+      this.ents.push(bot);
+    });
+    this.time = 0; this.kills = 0;
+    this.snapCamera();
+  }
+  snapCamera() {
+    if (!this.scene || !this.ents[0]) return;
+    const cam = this.scene.cameras.main;
+    cam.centerOn(this.ents[0].x * CELL, (this.ents[0].y - (this.state === 'title' ? 16 : 0)) * CELL);
+  }
+
+  // ----- 输入：摇杆落点锁定 + 键盘 -----
+  bindInput() {
+    const joy = $('joy'), knob = $('joy-knob');
+    window.addEventListener('pointerdown', (e) => {
+      this.audio.init();
+      if (this.state !== 'playing' || this.joyId >= 0) return;
+      if ((e.target as HTMLElement).closest('button, .panel')) return;
+      this.joyId = e.pointerId; this.joyOX = e.clientX; this.joyOY = e.clientY;
+      joy.style.display = 'block'; joy.style.left = `${e.clientX}px`; joy.style.top = `${e.clientY}px`;
+      knob.style.transform = 'translate(-50%,-50%)';
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.joyId) return;
+      const dx = e.clientX - this.joyOX, dy = e.clientY - this.joyOY;
+      const d = Math.hypot(dx, dy);
+      if (d > 12) this.joyAngle = Math.atan2(dy, dx);
+      const cl = Math.min(d, 42);
+      const a = Math.atan2(dy, dx);
+      knob.style.transform = `translate(calc(-50% + ${Math.cos(a) * cl}px), calc(-50% + ${Math.sin(a) * cl}px))`;
+    });
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== this.joyId) return;
+      this.joyId = -1; this.joyAngle = null; joy.style.display = 'none';
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('keydown', (e) => {
+      this.keys.add(e.key.toLowerCase());
+      if (e.key === 'Escape' && this.state === 'playing') { this.state = 'paused'; this.showPause(); }
+      else if (e.key === 'Escape' && this.state === 'paused') { this.closePanel(); this.state = 'playing'; }
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    $('btn-pause').addEventListener('click', () => {
+      this.audio.init();
+      if (this.state === 'playing') { this.state = 'paused'; this.showPause(); }
+    });
+    $('btn-sound').addEventListener('click', () => { this.audio.init(); this.toggleSound(); });
+    $('btn-sound').textContent = this.save.sound ? '🔊' : '🔇';
+  }
+  playerDesired(): number | null {
+    if (this.joyAngle !== null) return this.joyAngle;
+    let dx = 0, dy = 0;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) dx -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) dx += 1;
+    if (this.keys.has('w') || this.keys.has('arrowup')) dy -= 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) dy += 1;
+    return dx || dy ? Math.atan2(dy, dx) : null;
+  }
+
+  boot() {
+    const game = this;
+    class Scene extends Phaser.Scene {
+      create() {
+        game.scene = this;
+        this.cameras.main.setBackgroundColor('#05070f');
+        this.cameras.main.setBounds(0, 0, WORLD, WORLD);
+        // 网格底纹
+        const grid = this.add.graphics().setDepth(2);
+        grid.lineStyle(1, 0x2a4076, 0.55);
+        for (let i = 0; i <= N; i += 5) {
+          grid.lineBetween(i * CELL, 0, i * CELL, WORLD);
+          grid.lineBetween(0, i * CELL, WORLD, i * CELL);
+        }
+        const tex = this.textures.createCanvas('territory', N, N) as Phaser.Textures.CanvasTexture;
+        const src = tex.getSourceImage() as HTMLCanvasElement;
+        const sctx = src.getContext('2d')!;
+        game.setupTitleWorld();
+        sctx.drawImage(game.texCanvas, 0, 0);
+        game.onTexRefresh = () => { sctx.clearRect(0, 0, N, N); sctx.drawImage(game.texCanvas, 0, 0); tex.refresh(); };
+        game.refreshTerritoryTexture();
+        const img = this.add.image(0, 0, 'territory').setOrigin(0, 0).setDepth(1);
+        img.setDisplaySize(WORLD, WORLD);
+        (img.texture as Phaser.Textures.Texture).setFilter(Phaser.Textures.FilterMode.NEAREST);
+        game.gfx = this.add.graphics().setDepth(5);
+        game.arrow = this.add.triangle(0, 0, 0, 26, 15, -14, -15, -14, 0xffd75d)
+          .setDepth(20).setVisible(false).setStrokeStyle(3, 0xffffff);
+        game.nameTexts = Array.from({ length: 8 }, () =>
+          this.add.text(0, 0, '', { fontSize: '19px', fontStyle: 'bold', color: '#eaf6ff' })
+            .setOrigin(0.5).setDepth(15).setShadow(0, 1, '#000', 4, true, true));
+        const applyZoom = () => {
+          const w = this.scale.width, h = this.scale.height;
+          const title = game.state === 'title';
+          if (w < h) this.cameras.main.setZoom(w / ((title ? 46 : 26) * CELL));
+          else this.cameras.main.setZoom(h / ((title ? 52 : 30) * CELL));
+        };
+        game.applyZoom = applyZoom;
+        applyZoom();
+        this.scale.on('resize', applyZoom);
+        game.bindInput();
+        game.showTitle();
+        game.snapCamera();
+        game.track('session_start', { games: game.save.games, best: game.save.best });
+        if (params.has('test_ping')) {
+          game.track('test_ping', { ping: params.get('test_ping') || '1' });
+          void game.telemetry.flush();
+        }
+      }
+      update(_t: number, deltaMs: number) {
+        const rawDt = Math.min(deltaMs / 1000, 0.05);
+        game.timeScale = performance.now() < game.slowmoUntil ? 0.25 : 1;
+        const dt = rawDt * game.timeScale;
+        if (game.state === 'playing') {
+          const desired = game.playerDesired();
+          if (desired !== null && game.ents[0]?.alive) game.ents[0].desired = desired;
+          game.updateSim(dt);
+        } else if (game.state === 'title') {
+          // 标题背景机器人自己圈地（活画面）
+          game.time += dt;
+          for (const e of game.ents) {
+            if (e.id === 0 || !e.alive) continue;
+            e.think -= dt;
+            if (e.think <= 0) { e.think = 0.22; game.botThink(e); }
+            e.desired = Math.atan2(e.ty - e.y, e.tx - e.x);
+            game.stepEnt(e, dt);
+          }
+        }
+        if (game.dirtyTex) game.refreshTerritoryTexture();
+        game.drawWorld(rawDt);
+        if (game.state === 'playing' || game.state === 'dead') {
+          const p = game.ents[0];
+          if (p) this.cameras.main.centerOn(
+            Phaser.Math.Linear(this.cameras.main.midPoint.x, p.x * CELL, 0.12),
+            Phaser.Math.Linear(this.cameras.main.midPoint.y, p.y * CELL, 0.12));
+          game.updateHud(performance.now());
+        }
+      }
+    }
+    new Phaser.Game({
+      type: Phaser.CANVAS, parent: 'app', backgroundColor: '#05070f',
+      scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
+      scene: [Scene], render: { antialias: true }, fps: { target: 60 },
+    });
+  }
+
+  // ----- QA / 机器人分布模拟钩子 -----
+  simulate(runs: number, firstRun: boolean) {
+    const saved = { state: this.state, save: JSON.stringify(this.save) };
+    this.simMode = true;
+    const results: { t: number; pct: number; kills: number; died: boolean; firstClose: number }[] = [];
+    for (let r = 0; r < runs; r++) {
+      this.save.firstDone = !firstRun;
+      this.mission = 'occupy';
+      this.startRun('normal');
+      // 玩家换成贪心机器人打法
+      const p = this.ents[0]; (p as Ent).kind = 'greedy';
+      let died = false;
+      const origKill = this.killEnt.bind(this);
+      this.killEnt = (v: Ent, k: Ent | null, s = false) => { if (v.id === 0) died = true; origKill(v, k, s); };
+      let guard = 0;
+      while (this.state === 'playing' && this.time < TIME_LIMIT && guard++ < 60 * 320) {
+        this.updateSim(1 / 30);
+        if (died) break;
+      }
+      this.killEnt = origKill;
+      results.push({ t: Math.round(this.time), pct: +(this.pct(0) * 100).toFixed(1), kills: this.kills, died, firstClose: Math.round(this.firstCloseAt) });
+    }
+    this.simMode = false;
+    this.save = JSON.parse(saved.save) as Save;
+    this.state = 'title';
+    this.setupTitleWorld();
+    this.showTitle();
+    const avg = (f: (r: typeof results[0]) => number) => Math.round(results.reduce((s, r) => s + f(r), 0) / results.length * 10) / 10;
+    return {
+      runs, firstRun,
+      deathRate60: results.filter(r => r.died && r.t <= 60).length / runs,
+      deathRate: results.filter(r => r.died).length / runs,
+      avgDuration: avg(r => r.t), avgPct: avg(r => r.pct), avgKills: avg(r => r.kills),
+      avgFirstClose: avg(r => Math.max(0, r.firstClose)),
+      over3min: results.filter(r => r.t >= 180).length / runs,
+    };
+  }
+}
+
+const game = new Game();
+game.boot();
+
+declare global { interface Window { __ink: unknown } }
+window.__ink = {
+  game,
+  state: () => ({
+    state: game.state, time: Math.round(game.time), pct: +(game.pct(0) * 100).toFixed(2),
+    kills: game.kills, rank: game.rankOf(0), counts: [...game.counts],
+    player: game.ents[0] ? { x: +game.ents[0].x.toFixed(1), y: +game.ents[0].y.toFixed(1), alive: game.ents[0].alive, trail: game.ents[0].trail.length } : null,
+    botsAlive: game.ents.filter(e => e.id > 0 && e.alive).length,
+    mission: game.mission, coins: game.save.coins, best: game.save.best, lang: game.save.lang,
+    firstCloseAt: game.firstCloseAt, maxLoop: +(game.maxLoop * 100).toFixed(2),
+  }),
+  simulate: (runs: number, first: boolean) => game.simulate(runs, first),
+  // QA：把一只机器人的尾迹摆到玩家正前方（真拖切尾用）
+  placeBotTrailAhead: () => {
+    const p = game.ents[0], bot = game.ents[1];
+    bot.alive = true; bot.scripted = false;
+    for (const c of bot.trail) game.trailOwner[c] = -1;
+    bot.trail = [];
+    const bx = clamp(Math.round(p.x) + 5, 10, N - 30), by = clamp(Math.round(p.y), 10, N - 10);
+    game.grantSpawn(bot, bx, by);
+    bot.x = bx + 3.5; bot.y = p.y; bot.angle = 0; bot.desired = 0;
+    bot.phase = 'script'; bot.tx = bx + 26; bot.ty = by; bot.scripted = true;
+    return { bx, by };
+  },
+  killPlayer: () => { if (game.ents[0].alive) game.killEnt(game.ents[0], game.ents[1]); },
+  grant: (coins: number, best: number) => { game.save.coins += coins; game.save.best = Math.max(game.save.best, best); game.persist(); },
+};
