@@ -53,6 +53,20 @@ const STR = {
     nextTitle: (t: string, v: number) => `称号「${t}」· 最佳 ${v}%`,
     shareText: (p: string, k: number) => `我在《霓虹墨域》占领了 ${p}，切尾 ${k} 人！来切我尾巴试试`,
     missionHud: { occupy: (p: string) => `🎯 ${p}/15%`, kill: (k: number) => `🎯 ✂️${k}/3`, survive: (s: string) => `🎯 ⏱${s}/3:00` },
+    chaseSkin: (n: string, have: number, cost: number) => `🎨 差 ${cost - have}🪙 解锁「${n}」`,
+    chaseMap: (n: string, best: number, need: number) => `🗺️ 最佳差 ${(need - best).toFixed(1)}% 解锁「${n}」`,
+    chaseTitle: (n: string, best: number, need: number) => `🏅 最佳差 ${(need - best).toFixed(1)}% 升「${n}」`,
+    chaseDaily: (best: number, need: number) => `📅 今日差 ${(need - best).toFixed(1)}% 冲过 ${need}% 目标线`,
+    chaseAll: '🏆 全部解锁，你就是墨域之王',
+    dailyTodo: '今日未打', dailyDoneToday: '今日已打 ✔',
+    streak: (d: number) => `🔥 连打 ${d} 天`,
+    milestone: (v: number) => `📈 占领 ${v}%！`,
+    botBig: (n: string, p: string) => `${n} 大圈 ${p}`,
+    newUnlockMap: (n: string) => `🎉 新地图「${n}」已解锁！`,
+    newUnlockTitle: (n: string) => `🎉 新称号「${n}」！`,
+    affordSkin: (n: string) => `🎨 金币够了，可解锁「${n}」`,
+    titleHud: (cur: string, next: string, p: string, need: number) => `🏅 ${cur} → ${next} ${p}/${need}%`,
+    titleHudMax: (cur: string) => `🏅 ${cur}`,
   },
   en: {
     title: 'INK FRONTIER', sub: 'Loop land · Cut tails · Flip the game', start: '▶ START', daily: 'Daily', skins: 'Skins', maps: 'Maps',
@@ -76,6 +90,20 @@ const STR = {
     nextTitle: (t: string, v: number) => `Title "${t}" · best ${v}%`,
     shareText: (p: string, k: number) => `I claimed ${p} in Ink Frontier with ${k} tail cuts! Come cut mine`,
     missionHud: { occupy: (p: string) => `🎯 ${p}/15%`, kill: (k: number) => `🎯 ✂️${k}/3`, survive: (s: string) => `🎯 ⏱${s}/3:00` },
+    chaseSkin: (n: string, have: number, cost: number) => `🎨 ${cost - have}🪙 to unlock "${n}"`,
+    chaseMap: (n: string, best: number, need: number) => `🗺️ ${(need - best).toFixed(1)}% best to unlock "${n}"`,
+    chaseTitle: (n: string, best: number, need: number) => `🏅 ${(need - best).toFixed(1)}% best to reach "${n}"`,
+    chaseDaily: (best: number, need: number) => `📅 ${(need - best).toFixed(1)}% to beat today's ${need}% line`,
+    chaseAll: '🏆 Everything unlocked — Ink Royalty!',
+    dailyTodo: 'Not played today', dailyDoneToday: 'Played today ✔',
+    streak: (d: number) => `🔥 ${d}-day streak`,
+    milestone: (v: number) => `📈 ${v}% claimed!`,
+    botBig: (n: string, p: string) => `${n} big loop ${p}`,
+    newUnlockMap: (n: string) => `🎉 New map "${n}" unlocked!`,
+    newUnlockTitle: (n: string) => `🎉 New title "${n}"!`,
+    affordSkin: (n: string) => `🎨 Enough coins for "${n}"`,
+    titleHud: (cur: string, next: string, p: string, need: number) => `🏅 ${cur} → ${next} ${p}/${need}%`,
+    titleHudMax: (cur: string) => `🏅 ${cur}`,
   },
 } as const;
 type Str = typeof STR.zh;
@@ -85,10 +113,11 @@ interface Save {
   coins: number; best: number; games: number; totalKills: number;
   skinsOwned: number[]; skin: number; map: number; lang: Lang; sound: boolean;
   dailyDate: string; dailyBest: number; firstDone: boolean;
+  dailyStreak: number; lastDailyDate: string; // 每日连打（复玩钩子）
 }
 const SAVE_KEY = 'ink-frontier:save-v1';
 function loadSave(): Save {
-  const dflt: Save = { coins: 0, best: 0, games: 0, totalKills: 0, skinsOwned: [0], skin: 0, map: 0, lang: 'zh', sound: true, dailyDate: '', dailyBest: 0, firstDone: false };
+  const dflt: Save = { coins: 0, best: 0, games: 0, totalKills: 0, skinsOwned: [0], skin: 0, map: 0, lang: 'zh', sound: true, dailyDate: '', dailyBest: 0, firstDone: false, dailyStreak: 0, lastDailyDate: '' };
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) { const p = JSON.parse(raw) as Partial<Save>; Object.assign(dflt, p); }
@@ -98,6 +127,8 @@ function loadSave(): Save {
   if (!Array.isArray(dflt.skinsOwned) || !dflt.skinsOwned.includes(0)) dflt.skinsOwned = [0];
   dflt.skin = clamp(dflt.skin | 0, 0, 11); if (!dflt.skinsOwned.includes(dflt.skin)) dflt.skin = 0;
   dflt.map = clamp(dflt.map | 0, 0, 5);
+  dflt.dailyStreak = clamp(dflt.dailyStreak | 0, 0, 3650);
+  if (typeof dflt.lastDailyDate !== 'string') dflt.lastDailyDate = '';
   const q = params.get('lang');
   if (q === 'zh' || q === 'en') dflt.lang = q;
   return dflt;
@@ -110,6 +141,10 @@ const SKIN_COLORS = [0x22d3ee, 0xff8fc7, 0xff7847, 0x2ee6a8, 0xa78bfa, 0xffd75d,
 const TITLE_BEST = [0, 3, 6, 10, 15, 20, 25, 40];
 const BOT_COLORS = [0xff5d8f, 0xffb020, 0x7dffb2, 0xb18cff, 0xff7847, 0x4cc9f0, 0xf72585];
 const BOT_NAMES = ['Momo', 'Kite', 'Rex', 'Luna', 'Bolt', 'Ivy', 'Zed'];
+// 美术资产（public/art，生图统一深色霓虹墨风）：主视觉/墨灵/12皮肤图腾/6 UI图标
+const ART = 'art/';
+const skinArt = (i: number) => `${ART}skins/skin-${i}.webp`;
+const BOT_TOTEM = [7, 5, 8, 9, 2, 6, 1]; // 机器人图腾与 BOT_COLORS 同色系
 type Mission = 'occupy' | 'kill' | 'survive';
 type BotKind = 'greedy' | 'hunter' | 'safe';
 
@@ -181,7 +216,7 @@ interface Ent {
   wp: { x: number; y: number }[]; think: number; respawnAt: number; restUntil: number;
   scripted: boolean; invulnUntil: number; lastCell: number;
 }
-interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number }
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number; shape: number } // shape 0 圆点 1 菱形碎片 2 环境浮尘
 interface Wave { x: number; y: number; r: number; color: number; alpha: number }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -217,9 +252,11 @@ class Game {
   texCanvas = document.createElement('canvas');
   gfx!: Phaser.GameObjects.Graphics;
   nameTexts: Phaser.GameObjects.Text[] = [];
+  headSprites: Phaser.GameObjects.Image[] = [];
   arrow!: Phaser.GameObjects.Triangle;
   simMode = false; simExpert = false; simSerious = false; simRun = 0; applyZoom: (() => void) | null = null;
   deathCause: 'cut' | 'self' = 'cut';
+  milestoneHit = 0; settlePrevBest = 0; settlePrevCoins = 0; ambientAt = 0;
 
   constructor() {
     this.texCanvas.width = N; this.texCanvas.height = N;
@@ -270,6 +307,12 @@ class Game {
     this.owner[cell] = id;
     if (id >= 0) this.counts[id]++;
     this.dirtyTex = true; this.dirtyCells.add(cell);
+    // 邻格一并重绘：领地边缘高光随边界移动（纯纹理，不碰判定）
+    const cx = cell % N, cy = (cell / N) | 0;
+    if (cx > 0) this.dirtyCells.add(cell - 1);
+    if (cx < N - 1) this.dirtyCells.add(cell + 1);
+    if (cy > 0) this.dirtyCells.add(cell - N);
+    if (cy < N - 1) this.dirtyCells.add(cell + N);
   }
   grantSpawn(e: Ent, cx: number, cy: number) {
     const h = Math.floor(SPAWN / 2);
@@ -314,7 +357,7 @@ class Game {
       this.mapId = this.save.map;
     }
     this.buildMap(this.mapId);
-    this.time = 0; this.kills = 0; this.maxLoop = 0; this.firstCloseAt = -1;
+    this.time = 0; this.kills = 0; this.maxLoop = 0; this.firstCloseAt = -1; this.milestoneHit = 0;
     this.reviveUsed = false; this.dominanceOn = false; this.missionDone = false; this.doubled = false;
     this.firstRun = !this.save.firstDone && mode === 'normal';
     this.scriptSpawned = false; this.guideStage = 0;
@@ -406,6 +449,7 @@ class Game {
       e.restUntil = this.time + (e.kind === 'greedy' ? 2.4 : e.kind === 'safe' ? 4.0 : 3.0) + this.rng() * 2.0;
     const frac = gained / this.playable;
     if (e.id === 0) this.onPlayerClose(frac, gained);
+    else if (!this.simMode && gained >= 24) this.onBotClose(e, frac); // 机器人事件演出分级（纯表现）
     return frac;
   }
 
@@ -420,15 +464,43 @@ class Game {
     const tier = frac >= BIG_LOOP ? 2 : frac >= 0.008 ? 1 : 0;
     this.burst(p.x, p.y, p.color, [18, 48, 150][tier], tier);
     this.audio.close(tier);
+    if (tier === 1 && !this.simMode) this.waves.push({ x: p.x, y: p.y, r: 1.5, color: p.color, alpha: 0.45 });
     if (frac >= BIG_LOOP) {
       this.waves.push({ x: p.x, y: p.y, r: 2, color: p.color, alpha: 0.85 });
-      this.banner(`${this.t.bigLoop} ${pctStr(frac)}`);
+      this.waves.push({ x: p.x, y: p.y, r: 0.5, color: 0xffffff, alpha: 0.6 });
+      this.banner(`${this.t.bigLoop} ${pctStr(frac)} · ${this.t.rank(this.rankOf(0))}`);
       this.scene.cameras.main.shake(220, 0.006);
       this.track('big_loop', { frac: +frac.toFixed(4), pct: +pctStr(this.pct(0)).slice(0, -1), rank: this.rankOf(0) });
     }
     if (gained >= 8) this.floatText(p.x, p.y - 2, `+${pctStr(frac)}`, '#7dffb2');
+    this.checkMilestone();
     this.checkDominance();
     this.checkMission();
+  }
+  // 占领里程碑 5/10/15/20% 分级演出（25% 走主宰、40% 走结算，不重复）
+  checkMilestone() {
+    if (this.simMode) return;
+    const pct100 = this.pct(0) * 100;
+    for (const v of [5, 10, 15, 20]) {
+      if (pct100 >= v && this.milestoneHit < v) {
+        this.milestoneHit = v;
+        const p = this.ents[0];
+        this.banner(this.t.milestone(v));
+        this.burst(p.x, p.y, 0xffd75d, 70, 1);
+        this.waves.push({ x: p.x, y: p.y, r: 2, color: 0xffd75d, alpha: 0.7 });
+        this.audio.unlock();
+      }
+    }
+  }
+  // 机器人闭合：中圈小爆点、大圈墨浪+浮字（不抢横幅，玩家事件优先）
+  onBotClose(e: Ent, frac: number) {
+    if (frac >= BIG_LOOP) {
+      this.burst(e.x, e.y, e.color, 80, 1);
+      this.waves.push({ x: e.x, y: e.y, r: 2, color: e.color, alpha: 0.55 });
+      this.floatText(e.x, e.y - 2, this.t.botBig(e.name, pctStr(frac)), '#ffb3cd');
+    } else if (frac >= 0.008) {
+      this.burst(e.x, e.y, e.color, 22, 0);
+    }
   }
   checkDominance() {
     if (!this.dominanceOn && this.pct(0) >= DOMINANCE) {
@@ -481,8 +553,18 @@ class Game {
       this.banner(`${this.t.killBanner} ${victim.name}`);
       this.audio.kill();
       this.scene.cameras.main.shake(200, 0.007);
+      if (!this.simMode) {
+        this.waves.push({ x: victim.x, y: victim.y, r: 1.5, color: victim.color, alpha: 0.8 });
+        this.burst(killer.x, killer.y, killer.color, 50, 1);
+        this.floatText(victim.x, victim.y - 2.5, `✂️ ×${this.kills}`, '#f0abfc');
+      }
       this.track('kill', { victim: victim.name, kills: this.kills, pct: +(this.pct(0) * 100).toFixed(1) });
+      this.checkMilestone();
       this.checkDominance(); this.checkMission();
+    } else if (killer && !this.simMode) {
+      // 机器人互切：小墨浪提示局势变化，不抢横幅
+      this.waves.push({ x: victim.x, y: victim.y, r: 1.5, color: victim.color, alpha: 0.45 });
+      this.floatText(victim.x, victim.y - 2, `✂️ ${killer.name}`, '#9db8d6');
     }
   }
   revivePlayer() {
@@ -709,6 +791,7 @@ class Game {
     // 防刷币：放弃本局、或不足 30 秒（胜/任务除外）不发币、不计最佳/每日最佳、不给双倍
     const forfeit = reason === 'quit' || (this.time < 30 && reason !== 'win' && reason !== 'mission');
     this.settleForfeit = forfeit;
+    this.settlePrevBest = this.save.best; this.settlePrevCoins = this.save.coins;
     this.state = 'settled';
     const p = this.pct(0);
     let coins = Math.round(p * 1000) + this.kills * 50 + Math.round(this.maxLoop * 500);
@@ -729,6 +812,11 @@ class Game {
         const today = new Date().toISOString().slice(0, 10);
         if (this.save.dailyDate !== today) { this.save.dailyDate = today; this.save.dailyBest = 0; }
         this.save.dailyBest = Math.max(this.save.dailyBest, Math.round(pct100 * 10) / 10);
+        // 每日连打：昨天打过续上，断了重记，今天重复打不重复加
+        const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        if (this.save.lastDailyDate === yday) this.save.dailyStreak++;
+        else if (this.save.lastDailyDate !== today) this.save.dailyStreak = 1;
+        this.save.lastDailyDate = today;
       }
       this.save.firstDone = true;
     }
@@ -744,9 +832,12 @@ class Game {
     if (this.simMode) return;
     for (let i = 0; i < count && this.particles.length < 650; i++) {
       const a = Math.random() * Math.PI * 2, sp = (2 + Math.random() * (5 + tier * 5));
+      // 分级：小圈圆点 / 中圈混菱形碎片 / 大圈碎片+金白火花
+      const shape = tier >= 1 && Math.random() < 0.35 + tier * 0.15 ? 1 : 0;
       this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-        life: 0, max: 0.5 + Math.random() * (0.5 + tier * 0.35), color: Math.random() < 0.25 ? 0xffffff : color,
-        size: 2.5 + Math.random() * (3 + tier * 2.5) });
+        life: 0, max: 0.5 + Math.random() * (0.5 + tier * 0.35),
+        color: Math.random() < 0.25 ? 0xffffff : tier >= 2 && Math.random() < 0.2 ? 0xffd75d : color,
+        size: 2.5 + Math.random() * (3 + tier * 2.5), shape });
     }
   }
   floatText(x: number, y: number, text: string, color: string) {
@@ -778,12 +869,29 @@ class Game {
     const img = this.texImage;
     const rgb = (hex: number) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
     const palette = this.ents.map(e => rgb(e.color));
+    // 领地纹理密度：棋盘明暗+斜纹+墨点噪+边缘高光；空地微噪+网格点；void 稀疏星点（确定性哈希）
+    const hash = (x: number, y: number) => { let h = (x * 73856093) ^ (y * 19349663); h = Math.imul(h ^ (h >> 13), 1274126177); return ((h ^ (h >> 16)) >>> 0) / 4294967296; };
     const paint = (c: number) => {
-      const o = this.owner[c], p = c * 4;
-      if (o === -2) { img.data[p] = 4; img.data[p + 1] = 6; img.data[p + 2] = 14; }
-      else if (o === -1) { img.data[p] = 13; img.data[p + 1] = 19; img.data[p + 2] = 46; }
-      else { const [r, g, b] = palette[o] || [255, 255, 255]; img.data[p] = r * 0.7; img.data[p + 1] = g * 0.7; img.data[p + 2] = b * 0.7; }
-      img.data[p + 3] = 255;
+      const o = this.owner[c], p = c * 4, x = c % N, y = (c / N) | 0, h = hash(x, y);
+      if (o === -2) {
+        const star = h > 0.985 ? 70 : h > 0.94 ? 26 : 0;
+        img.data[p] = 4 + star * 0.6; img.data[p + 1] = 6 + star * 0.8; img.data[p + 2] = 14 + star; img.data[p + 3] = 238;
+      } else if (o === -1) {
+        const dot = x % 5 === 0 && y % 5 === 0 ? 16 : 0, n = h * 7;
+        img.data[p] = 13 + n + dot * 0.5; img.data[p + 1] = 19 + n + dot * 0.7; img.data[p + 2] = 46 + n * 1.6 + dot; img.data[p + 3] = 178;
+      } else {
+        const [r, g, b] = palette[o] || [255, 255, 255];
+        let f = (x + y) % 2 === 0 ? 0.66 : 0.78;
+        if ((x - y) % 7 === 0) f += 0.16;
+        if (h > 0.92) f += 0.28; else if (h < 0.08) f -= 0.14;
+        const edge = (x > 0 && this.owner[c - 1] !== o && this.owner[c - 1] !== -2) ||
+          (x < N - 1 && this.owner[c + 1] !== o && this.owner[c + 1] !== -2) ||
+          (y > 0 && this.owner[c - N] !== o && this.owner[c - N] !== -2) ||
+          (y < N - 1 && this.owner[c + N] !== o && this.owner[c + N] !== -2);
+        if (edge) { img.data[p] = Math.min(255, r * 1.05 + 42); img.data[p + 1] = Math.min(255, g * 1.05 + 42); img.data[p + 2] = Math.min(255, b * 1.05 + 42); }
+        else { img.data[p] = r * f; img.data[p + 1] = g * f; img.data[p + 2] = b * f; }
+        img.data[p + 3] = 222;
+      }
     };
     if (this.fullDirty || this.dirtyCells.size > 9000) { for (let c = 0; c < N * N; c++) paint(c); this.fullDirty = false; }
     else for (const c of this.dirtyCells) paint(c);
@@ -816,25 +924,56 @@ class Game {
     // 头
     for (const e of this.ents) {
       const nt = this.nameTexts[e.id];
-      if (!e.alive) { if (nt) nt.setVisible(false); continue; }
+      const hs = this.headSprites[e.id];
+      if (!e.alive) { if (nt) nt.setVisible(false); if (hs) hs.setVisible(false); continue; }
       const x = e.x * CELL, y = e.y * CELL;
       const blink = this.time < e.invulnUntil && Math.floor(this.time * 8) % 2 === 0;
-      g.fillStyle(e.color, blink ? 0.35 : 0.3); g.fillCircle(x, y, 24);
-      g.fillStyle(e.color, blink ? 0.5 : 1); g.fillCircle(x, y, 13);
-      g.fillStyle(0xffffff, 1); g.fillCircle(x + Math.cos(e.angle) * 5, y + Math.sin(e.angle) * 5, 5.5);
-      g.fillStyle(0x0a0f24, 1); g.fillCircle(x + Math.cos(e.angle) * 7, y + Math.sin(e.angle) * 7, 2.6);
-      if (nt) { nt.setVisible(true); nt.setPosition(x, y - 34); const nm = e.id === 0 ? this.t.you : e.name; if (nt.text !== nm) nt.setText(nm); }
-      // 移动粒子拖尾（皮肤粒子）
-      if (Math.random() < 0.55 && this.particles.length < 650)
+      g.fillStyle(e.color, blink ? 0.3 : 0.32); g.fillCircle(x, y, 31);
+      g.lineStyle(3, e.color, blink ? 0.4 : 0.9); g.strokeCircle(x, y, 30);
+      if (hs) {
+        const want = e.id === 0 ? `skin-${this.save.skin}` : `skin-${BOT_TOTEM[e.id - 1]}`;
+        if (hs.texture.key !== want && this.scene.textures.exists(want)) hs.setTexture(want);
+        const bob = 1 + Math.sin(performance.now() / 240 + e.id * 1.7) * 0.05;
+        hs.setVisible(true).setPosition(x, y - 2).setDisplaySize(68 * bob, 68 * bob)
+          .setAlpha(blink ? 0.45 : 1).setRotation(Math.sin(performance.now() / 300 + e.id) * 0.06);
+      }
+      if (nt) { nt.setVisible(true); nt.setPosition(x, y - 44); const nm = e.id === 0 ? this.t.you : e.name; if (nt.text !== nm) nt.setText(nm); }
+      // 移动粒子拖尾：出领地（拉尾迹）更密，主宰/加速金色火花
+      const exposed = e.trail.length > 0;
+      const rate = exposed ? 0.85 : 0.4;
+      if (Math.random() < rate && this.particles.length < 650)
         this.particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2,
-          life: 0, max: 0.45, color: e.color, size: 2 + Math.random() * 2.5 });
+          life: 0, max: exposed ? 0.6 : 0.45,
+          color: e.id === 0 && (this.dominanceOn || this.time < this.boostUntil) && Math.random() < 0.4 ? 0xffd75d : e.color,
+          size: 2 + Math.random() * 2.5, shape: 0 });
+    }
+    // 环境浮尘：镜头附近缓慢漂移的墨点，画面不空（纯表现，上限克制）
+    const nowMs = performance.now();
+    if (nowMs - this.ambientAt > 90 && this.particles.length < 560 && this.ents[0]) {
+      this.ambientAt = nowMs;
+      const c = this.ents[0];
+      this.particles.push({ x: c.x + (Math.random() - 0.5) * 44, y: c.y + (Math.random() - 0.5) * 36,
+        vx: (Math.random() - 0.5) * 0.7, vy: -0.25 - Math.random() * 0.5,
+        life: 0, max: 2.6 + Math.random() * 2, color: Math.random() < 0.3 ? 0xf0abfc : 0x22d3ee,
+        size: 1.4 + Math.random() * 1.8, shape: 2 });
     }
     // 粒子
     this.particles = this.particles.filter(p => p.life < p.max);
     for (const p of this.particles) {
-      p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.94; p.vy *= 0.94;
-      g.fillStyle(p.color, 1 - p.life / p.max);
-      g.fillCircle(p.x * CELL, p.y * CELL, p.size * (1 - p.life / p.max * 0.5));
+      p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.shape !== 2) { p.vx *= 0.94; p.vy *= 0.94; }
+      const fade = 1 - p.life / p.max;
+      g.fillStyle(p.color, p.shape === 2 ? fade * 0.4 : fade);
+      const px = p.x * CELL, py = p.y * CELL, s = p.size * (1 - p.life / p.max * 0.5);
+      if (p.shape === 1) { // 菱形碎片，旋转着飞
+        const a = p.life * 9 + p.x;
+        g.fillPoints([
+          { x: px + Math.cos(a) * s * 1.5, y: py + Math.sin(a) * s * 1.5 },
+          { x: px + Math.cos(a + 1.57) * s * 0.7, y: py + Math.sin(a + 1.57) * s * 0.7 },
+          { x: px - Math.cos(a) * s * 1.5, y: py - Math.sin(a) * s * 1.5 },
+          { x: px - Math.cos(a + 1.57) * s * 0.7, y: py - Math.sin(a + 1.57) * s * 0.7 },
+        ], true);
+      } else g.fillCircle(px, py, s);
     }
     // 首局箭头引导
     const p = this.ents[0];
@@ -869,10 +1008,37 @@ class Game {
       : this.mission === 'kill' ? this.t.missionHud.kill(this.kills)
       : this.t.missionHud.survive(fmtTime(Math.min(180, this.time)));
     $('coins-hud').textContent = `🪙 ${this.save.coins}`;
+    // 称号进度常驻：本局占领实时逼近下一称号（以本局%与历史最佳取高）
+    {
+      const ti = this.titleIdx(), el = $('title-progress');
+      if (ti >= 7) el.innerHTML = this.t.titleHudMax(this.t.titleNames[ti]);
+      else {
+        const need = TITLE_BEST[ti + 1], cur = Math.max(p * 100, this.save.best);
+        const frac = clamp((cur - TITLE_BEST[ti]) / (need - TITLE_BEST[ti]), 0, 1);
+        el.innerHTML = `${this.t.titleHud(this.t.titleNames[ti], this.t.titleNames[ti + 1], cur.toFixed(1), need)}` +
+          `<span class="bar"><i style="width:${Math.round(frac * 100)}%"></i></span>`;
+      }
+    }
+    // 危险预警：敌头逼近玩家尾迹时红晕渐强（纯表现，不改判定）
+    {
+      const pl = this.ents[0]; let danger = 0;
+      if (pl?.alive && pl.trail.length > 4 && this.state === 'playing') {
+        let best = 999;
+        for (const o of this.ents) {
+          if (o.id === 0 || !o.alive) continue;
+          for (let i = 0; i < pl.trail.length; i += 3) {
+            const c = pl.trail[i];
+            best = Math.min(best, Math.hypot((c % N) - o.x, ((c / N) | 0) - o.y));
+          }
+        }
+        danger = clamp((16 - best) / 16, 0, 1);
+      }
+      ($('danger') as HTMLElement).style.opacity = String(danger * 0.85);
+    }
     const sorted = [...this.ents].sort((a, b) => this.counts[b.id] - this.counts[a.id]).slice(0, 5);
     $('board').innerHTML = sorted.map(e =>
       `<div style="${e.id === 0 ? 'color:#fff' : 'color:#9db8d6'}"><span>${e.id === 0 ? this.t.you : e.name}</span>` +
-      `<span class="dot" style="color:#${e.color.toString(16).padStart(6, '0')};background:#${e.color.toString(16).padStart(6, '0')}"></span>` +
+      `<img src="${skinArt(e.id === 0 ? this.save.skin : BOT_TOTEM[e.id - 1])}" alt="" />` +
       `<span>${pctStr(this.pct(e.id))}</span></div>`).join('');
     if (now - this.minimapAt > 400) {
       this.minimapAt = now;
@@ -921,28 +1087,72 @@ class Game {
     $('btn-sound').textContent = this.save.sound ? '🔊' : '🔇';
   }
   titleIdx() { let i = 0; TITLE_BEST.forEach((v, j) => { if (this.save.best >= v) i = j; }); return i; }
+  // ----- 复玩钩子：解锁追赶（最近一个可达目标 + 进度条，标题/结算常驻可见）-----
+  dailyState() {
+    const today = new Date().toISOString().slice(0, 10);
+    const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const playedToday = this.save.lastDailyDate === today;
+    // 连打数：今天已打显示当前值；昨天打过显示待续值；断了归零
+    const streak = playedToday || this.save.lastDailyDate === yday ? this.save.dailyStreak : 0;
+    return { today, playedToday, streak, myBest: this.save.dailyDate === today ? this.save.dailyBest : 0 };
+  }
+  nextChase(): { text: string; frac: number; go: 'skins' | 'maps' | 'daily' | 'none' } {
+    const t = this.t, s = this.save;
+    const cands: { text: string; frac: number; go: 'skins' | 'maps' | 'daily' }[] = [];
+    const skinIdx = SKIN_COST.map((c, i) => ({ c, i })).filter(o => !s.skinsOwned.includes(o.i)).sort((a, b) => a.c - b.c)[0];
+    if (skinIdx) cands.push({ text: s.coins >= skinIdx.c ? t.affordSkin(t.skinNames[skinIdx.i]) : t.chaseSkin(t.skinNames[skinIdx.i], s.coins, skinIdx.c),
+      frac: clamp(s.coins / skinIdx.c, 0, 1), go: 'skins' });
+    const mapIdx = MAP_UNLOCK_BEST.findIndex(v => s.best < v);
+    if (mapIdx > 0) cands.push({ text: t.chaseMap(t.mapNames[mapIdx], s.best, MAP_UNLOCK_BEST[mapIdx]),
+      frac: clamp(s.best / MAP_UNLOCK_BEST[mapIdx], 0, 1), go: 'maps' });
+    const ti = this.titleIdx();
+    if (ti < 7) cands.push({ text: t.chaseTitle(t.titleNames[ti + 1], s.best, TITLE_BEST[ti + 1]),
+      frac: clamp(s.best / TITLE_BEST[ti + 1], 0, 1), go: 'maps' });
+    const d = this.dailyState();
+    const target = [5, 10, 15, 25].find(v => d.myBest < v);
+    if (target) cands.push({ text: t.chaseDaily(d.myBest, target), frac: clamp(d.myBest / target, 0, 1), go: 'daily' });
+    if (!cands.length) return { text: t.chaseAll, frac: 1, go: 'none' };
+    cands.sort((a, b) => b.frac - a.frac);
+    return cands[0];
+  }
+  chaseHtml(id: string, clickable = true) {
+    const c = this.nextChase();
+    const inner = `<span>${c.text}</span><span class="bar"><i style="width:${Math.round(c.frac * 100)}%"></i></span>`;
+    return clickable ? `<button class="chase" id="${id}">${inner}</button>` : `<div class="chase" id="${id}">${inner}</div>`;
+  }
+  bindChase(id: string) {
+    this.on(id, () => {
+      const go = this.nextChase().go;
+      if (go === 'skins') this.showSkins();
+      else if (go === 'maps') this.showMaps();
+      else if (go === 'daily') this.showDaily();
+    });
+  }
 
   showTitle() {
     this.state = 'title'; this.applyZoom?.();
+    $('hero-bg').classList.remove('off'); $('hero-shade').classList.remove('off');
     $('hud').classList.remove('on');
     const t = this.t, ti = this.titleIdx();
-    const next = ti < 7 ? `<div class="sub">🏅 ${t.nextTitle(t.titleNames[ti + 1], TITLE_BEST[ti + 1])}</div>` : '';
+    const ds = this.dailyState();
+    const dailyBadge = `<span class="badge ${ds.playedToday ? 'done' : ''}">${ds.playedToday ? t.dailyDoneToday : t.dailyTodo}${ds.streak > 0 ? ' · ' + t.streak(ds.streak) : ''}</span>`;
     const missions: [Mission, string, string][] = [
-      ['occupy', '🗺️', t.missionOccupy], ['kill', '✂️', t.missionKill], ['survive', '⏱️', t.missionSurvive]];
+      ['occupy', 'occupy', t.missionOccupy], ['kill', 'kill', t.missionKill], ['survive', 'survive', t.missionSurvive]];
     this.panel(`
       ${this.topBar()}
+      <img class="mascot-hero" src="${ART}mascot.webp" alt="" />
       <h1>${t.title}</h1>
       <div class="sub">${t.sub} · 🏅 ${t.titleNames[ti]} · ${t.best} ${this.save.best.toFixed(1)}%</div>
       <div class="cards">${missions.map(([m, ic, tx]) =>
-        `<button class="card ${this.mission === m ? 'sel' : ''}" data-mission="${m}"><span class="ic">${ic}</span><span class="tx">${tx}</span><span class="rw">${t.reward2x}</span></button>`).join('')}
+        `<button class="card ${this.mission === m ? 'sel' : ''}" data-mission="${m}"><span class="ic"><img src="${ART}icons/${ic}.webp" alt="" /></span><span class="tx">${tx}</span><span class="rw">${t.reward2x}</span></button>`).join('')}
       </div>
       <button class="big-btn" id="btn-start">${t.start}</button>
       ${this.save.firstDone ? `<button class="ghost-btn" id="btn-boost">${this.boostReady ? t.boostOn : '📤 ' + t.boost}</button>` : ''}
       <div class="title-icons">
-        <button id="btn-daily"><span class="ic">📅</span>${t.daily}</button>
-        <button id="btn-skins"><span class="ic">🎨</span>${t.skins}</button>
-        <button id="btn-maps"><span class="ic">🗺️</span>${t.maps}</button>
-      </div>${next}`);
+        <button id="btn-daily"><span class="ic"><img src="${ART}icons/daily.webp" alt="" /></span>${t.daily}${dailyBadge}</button>
+        <button id="btn-skins"><span class="ic"><img src="${ART}icons/palette.webp" alt="" /></span>${t.skins}</button>
+        <button id="btn-maps"><span class="ic"><img src="${ART}icons/map.webp" alt="" /></span>${t.maps}</button>
+      </div>${this.chaseHtml('btn-chase')}`);
     this.bindTopBar(() => this.showTitle());
     document.querySelectorAll('[data-mission]').forEach(el => el.addEventListener('click', () => {
       this.audio.init(); this.audio.click();
@@ -957,9 +1167,11 @@ class Game {
     this.on('btn-daily', () => this.showDaily());
     this.on('btn-skins', () => this.showSkins());
     this.on('btn-maps', () => this.showMaps());
+    this.bindChase('btn-chase');
   }
   beginRun(mode: 'normal' | 'daily') {
     this.state = 'playing'; this.applyZoom?.();
+    $('hero-bg').classList.add('off'); $('hero-shade').classList.add('off');
     this.closePanel();
     $('hud').classList.add('on');
     this.startRun(mode);
@@ -969,13 +1181,14 @@ class Game {
   }
   showSkins() {
     const t = this.t;
-    this.panel(`${this.topBar()}<h2>🎨 ${t.skins}</h2>
+    this.panel(`${this.topBar()}<h2><img src="${ART}icons/palette.webp" alt="" style="width:38px;height:38px;object-fit:contain;vertical-align:-9px" /> ${t.skins}</h2>
       <div class="grid">${SKIN_COLORS.map((c, i) => {
         const owned = this.save.skinsOwned.includes(i);
-        const col = '#' + c.toString(16).padStart(6, '0');
+        void c;
+        const bar = owned ? '' : `<span class="bar"><i style="width:${Math.round(clamp(this.save.coins / SKIN_COST[i], 0, 1) * 100)}%"></i></span>`;
         return `<button class="tile ${this.save.skin === i ? 'sel' : ''} ${owned ? '' : 'lock'}" data-skin="${i}">
-          <div class="sw" style="background:${col};color:${col}"></div>${t.skinNames[i]}<br>
-          <span class="cost">${this.save.skin === i ? '✔ ' + t.selected : owned ? t.owned : t.buy(SKIN_COST[i])}</span></button>`;
+          <img class="totem" src="${skinArt(i)}" alt="" />${t.skinNames[i]}<br>
+          <span class="cost">${this.save.skin === i ? '✔ ' + t.selected : owned ? t.owned : t.buy(SKIN_COST[i])}</span>${bar}</button>`;
       }).join('')}</div>
       <button class="ghost-btn" id="btn-back">← ${t.home}</button>`, 'sub');
     this.bindTopBar(() => this.showSkins());
@@ -994,12 +1207,13 @@ class Game {
   }
   showMaps() {
     const t = this.t, icons = ['⬛', '⭕', '🏝️', '💍', '🧩', '🏝️🏝️'];
-    this.panel(`${this.topBar()}<h2>🗺️ ${t.maps}</h2>
+    this.panel(`${this.topBar()}<h2><img src="${ART}icons/map.webp" alt="" style="width:38px;height:38px;object-fit:contain;vertical-align:-9px" /> ${t.maps}</h2>
       <div class="grid maps">${icons.map((ic, i) => {
         const unlocked = this.save.best >= MAP_UNLOCK_BEST[i];
+        const bar = unlocked ? '' : `<span class="bar"><i style="width:${Math.round(clamp(this.save.best / MAP_UNLOCK_BEST[i], 0, 1) * 100)}%"></i></span>`;
         return `<button class="tile ${this.save.map === i ? 'sel' : ''} ${unlocked ? '' : 'lock'}" data-map="${i}">
           <div style="font-size:34px">${unlocked ? ic : '🔒'}</div>${t.mapNames[i]}<br>
-          <span class="cost">${this.save.map === i ? '✔ ' + t.selected : unlocked ? '' : t.lockedBest(MAP_UNLOCK_BEST[i])}</span></button>`;
+          <span class="cost">${this.save.map === i ? '✔ ' + t.selected : unlocked ? '' : t.lockedBest(MAP_UNLOCK_BEST[i])}</span>${bar}</button>`;
       }).join('')}</div>
       <button class="ghost-btn" id="btn-back">← ${t.home}</button>`, 'sub');
     this.bindTopBar(() => this.showMaps());
@@ -1016,15 +1230,14 @@ class Game {
   }
   showDaily() {
     const t = this.t;
-    const today = new Date().toISOString().slice(0, 10);
-    const myBest = this.save.dailyDate === today ? this.save.dailyBest : 0;
+    const ds = this.dailyState(), myBest = ds.myBest;
     // 只显示自己今日最佳 + 明确标注的目标线，不拿机器人冒充真人成绩
     const targets = [5, 10, 15, 25];
     this.panel(`${this.topBar()}<h2>${t.dailyTitle}</h2>
-      <div class="sub">${t.dailySub}</div>
+      <div class="sub">${t.dailySub}${ds.streak > 0 ? ' · ' + t.streak(ds.streak) : ''} · ${ds.playedToday ? t.dailyDoneToday : t.dailyTodo}</div>
       <div class="lb-row me"><span>⭐ ${t.dailyBest}</span><span>${myBest > 0 ? myBest.toFixed(1) + '%' : '—'}</span></div>
       ${myBest > 0 ? '' : `<div class="sub">${t.dailyNone}</div>`}
-      ${targets.map(v => `<div class="lb-row"><span>${t.dailyTarget(v)}</span><span>${myBest >= v ? t.dailyReached : `${myBest.toFixed(1)} / ${v}%`}</span></div>`).join('')}
+      ${targets.map(v => `<div class="lb-row"><span>${t.dailyTarget(v)}</span><span>${myBest >= v ? t.dailyReached : `${myBest.toFixed(1)} / ${v}%`}</span><span class="bar wide"><i style="width:${Math.round(clamp(myBest / v, 0, 1) * 100)}%"></i></span></div>`).join('')}
       <button class="big-btn" id="btn-daily-start">${t.dailyStart}</button>
       <button class="ghost-btn" id="btn-back">← ${t.home}</button>`, 'sub');
     this.bindTopBar(() => this.showDaily());
@@ -1043,12 +1256,13 @@ class Game {
   }
   showDeath() {
     const t = this.t;
-    this.panel(`<h2>${this.deathCause === 'self' ? t.selfDied : t.died}</h2>
+    this.panel(`<img class="mascot-mini" src="${ART}mascot.webp" alt="" /><h2>${this.deathCause === 'self' ? t.selfDied : t.died}</h2>
       <div class="stats">
         <div class="stat"><div class="v">${pctStr(this.pct(0))}</div><div class="k">${t.statPct}</div></div>
         <div class="stat"><div class="v">✂️${this.kills}</div><div class="k">${t.statKills}</div></div>
         <div class="stat"><div class="v">${fmtTime(this.time)}</div><div class="k">${t.statTime}</div></div>
       </div>
+      ${this.chaseHtml('btn-chase3', false)}
       ${this.reviveUsed ? '' : `<button class="big-btn pink" id="btn-revive">${t.revive}</button>`}
       <button class="ghost-btn" id="btn-settle">${t.settle}</button>`, 'death');
     this.on('btn-revive', async () => {
@@ -1065,8 +1279,16 @@ class Game {
     const title = reason === 'win' ? t.resultWin : reason === 'mission' ? t.resultMission
       : reason === 'time' ? t.resultTime : reason === 'quit' ? t.resultQuit : t.resultDead;
     const ti = this.titleIdx();
-    this.panel(`<h2>${title}</h2>
+    // 本局新跨过的解锁线（地图/称号）+ 每日连打，结算页直接报喜
+    const fresh: string[] = [];
+    if (!this.settleForfeit) {
+      MAP_UNLOCK_BEST.forEach((v, i) => { if (v > 0 && this.settlePrevBest < v && this.save.best >= v) fresh.push(t.newUnlockMap(t.mapNames[i])); });
+      TITLE_BEST.forEach((v, i) => { if (v > 0 && this.settlePrevBest < v && this.save.best >= v) fresh.push(t.newUnlockTitle(t.titleNames[i])); });
+      if (this.mode === 'daily' && this.save.dailyStreak > 0) fresh.push(t.streak(this.save.dailyStreak));
+    }
+    this.panel(`<img class="mascot-mini" src="${ART}mascot.webp" alt="" /><h2>${title}</h2>
       <div class="sub">🏅 ${t.titleNames[ti]}${isBest ? ' · ' + t.newBest : ''} · ${t.best} ${this.save.best.toFixed(1)}% · 🪙 ${this.save.coins}</div>
+      ${fresh.length ? `<div class="sub fresh">${fresh.join(' · ')}</div>` : ''}
       ${this.settleForfeit ? `<div class="sub">${t.noReward}</div>` : ''}
       <div class="stats">
         <div class="stat"><div class="v" id="st-pct">${pctStr(this.pct(0))}</div><div class="k">${t.statPct}</div></div>
@@ -1074,6 +1296,7 @@ class Game {
         <div class="stat"><div class="v">${fmtTime(this.time)}</div><div class="k">${t.statTime}</div></div>
         <div class="stat"><div class="v" id="st-coins" style="color:#ffd75d">🪙${this.settledCoins}</div><div class="k">${t.statCoins}</div></div>
       </div>
+      ${this.chaseHtml('btn-chase2')}
       <button class="big-btn" id="btn-again">${t.again}</button>
       ${this.doubled || this.settleForfeit || this.settledCoins <= 0 ? '' : `<button class="ghost-btn" id="btn-double">${t.double}</button>`}
       <div class="row">
@@ -1104,6 +1327,7 @@ class Game {
     });
     this.on('btn-settle-skins', () => this.showSkins());
     this.on('btn-settle-home', () => { this.setupTitleWorld(); this.showTitle(); });
+    this.bindChase('btn-chase2');
   }
   showPromo(next: () => void) {
     const t = this.t;
@@ -1206,10 +1430,17 @@ class Game {
   boot() {
     const game = this;
     class Scene extends Phaser.Scene {
+      preload() {
+        this.load.image('arena', `${ART}arena.webp`);
+        for (let i = 0; i < 12; i++) this.load.image(`skin-${i}`, skinArt(i));
+      }
       create() {
         game.scene = this;
         this.cameras.main.setBackgroundColor('#05070f');
         this.cameras.main.setBounds(0, 0, WORLD, WORLD);
+        // 主视觉垫竞技场底（领地纹理半透，墨浪透出来）
+        if (this.textures.exists('arena'))
+          this.add.tileSprite(0, 0, WORLD, WORLD, 'arena').setOrigin(0, 0).setDepth(0).setAlpha(0.62).setTileScale(1.35, 1.35);
         // 网格底纹
         const grid = this.add.graphics().setDepth(2);
         grid.lineStyle(1, 0x2a4076, 0.55);
@@ -1228,6 +1459,8 @@ class Game {
         img.setDisplaySize(WORLD, WORLD);
         (img.texture as Phaser.Textures.Texture).setFilter(Phaser.Textures.FilterMode.NEAREST);
         game.gfx = this.add.graphics().setDepth(5);
+        game.headSprites = Array.from({ length: 8 }, () =>
+          this.add.image(0, 0, 'skin-0').setDepth(6).setDisplaySize(56, 56).setVisible(false));
         game.arrow = this.add.triangle(0, 0, 0, 26, 15, -14, -15, -14, 0xffd75d)
           .setDepth(20).setVisible(false).setStrokeStyle(3, 0xffffff);
         game.nameTexts = Array.from({ length: 8 }, () =>

@@ -21,12 +21,22 @@ if os.path.exists(fav):
     data = base64.b64encode(open(fav, "rb").read()).decode()
     html = html.replace('href="favicon.png"', f'href="data:image/png;base64,{data}"')
 
-# 图片映射（仅顶层被引用的 png）
+# 图片映射（assets png + art 美术资产 webp，递归）
 assets = {}
-for fn in sorted(os.listdir(os.path.join(DIST, "assets"))) if os.path.isdir(os.path.join(DIST, "assets")) else []:
-    if fn.endswith(".png"):
-        data = base64.b64encode(open(os.path.join(DIST, "assets", fn), "rb").read()).decode()
-        assets[f"assets/{fn}"] = f"data:image/png;base64,{data}"
+for sub in ("assets", "art"):
+    base = os.path.join(DIST, sub)
+    if not os.path.isdir(base):
+        continue
+    for dirpath, _dirs, files in os.walk(base):
+        for fn in sorted(files):
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in (".png", ".webp", ".jpg", ".jpeg"):
+                continue
+            full = os.path.join(dirpath, fn)
+            rel = os.path.relpath(full, DIST).replace(os.sep, "/")
+            mime = "image/webp" if ext == ".webp" else "image/jpeg" if ext in (".jpg", ".jpeg") else "image/png"
+            data = base64.b64encode(open(full, "rb").read()).decode()
+            assets[rel] = f"data:{mime};base64,{data}"
 
 shim = """
 <script>
