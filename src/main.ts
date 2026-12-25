@@ -3,6 +3,8 @@ import { Telemetry, detectSource, detectPlatform } from './ui/telemetry';
 
 // 《霓虹墨域 Ink Frontier》领地扩张 .io — SPEC.md 数值写死
 const N = 180;                 // 网格 180×180
+const SS = 4;                  // 领地纹理每格子像素（720²，NEAREST 清晰边缘+墨迹纹理）
+const TEX = N * SS;
 const CELL = 24;               // 单格 px
 const WORLD = N * CELL;
 const PLAYER_SPEED = 7;        // 格/秒
@@ -52,7 +54,7 @@ const STR = {
     titleNames: ['墨点', '圈地新手', '尾迹猎手', '墨浪行者', '领地大亨', '霓虹霸主', '墨域主宰', '墨域之王'],
     nextTitle: (t: string, v: number) => `称号「${t}」· 最佳 ${v}%`,
     shareText: (p: string, k: number) => `我在《霓虹墨域》占领了 ${p}，切尾 ${k} 人！来切我尾巴试试`,
-    missionHud: { occupy: (p: string) => `🎯 ${p}/15%`, kill: (k: number) => `🎯 ✂️${k}/3`, survive: (s: string) => `🎯 ⏱${s}/3:00` },
+    missionHud: { occupy: (_p: string) => `🎯 占领目标 15%`, kill: (k: number) => `🎯 ✂️${k}/3`, survive: (s: string) => `🎯 ⏱${s}/3:00` },
     chaseSkin: (n: string, have: number, cost: number) => `🎨 差 ${cost - have}🪙 解锁「${n}」`,
     chaseMap: (n: string, best: number, need: number) => `🗺️ 最佳差 ${(need - best).toFixed(1)}% 解锁「${n}」`,
     chaseTitle: (n: string, best: number, need: number) => `🏅 最佳差 ${(need - best).toFixed(1)}% 升「${n}」`,
@@ -65,7 +67,7 @@ const STR = {
     newUnlockMap: (n: string) => `🎉 新地图「${n}」已解锁！`,
     newUnlockTitle: (n: string) => `🎉 新称号「${n}」！`,
     affordSkin: (n: string) => `🎨 金币够了，可解锁「${n}」`,
-    titleHud: (cur: string, next: string, p: string, need: number) => `🏅 ${cur} → ${next} ${p}/${need}%`,
+    titleHud: (cur: string, next: string, _p: string, _need: number) => `🏅 ${cur} → ${next}`,
     titleHudMax: (cur: string) => `🏅 ${cur}`,
     skinSkills: ['⚡疾行 速度+4%·墨扩-8%', '🌊扩墨 墨扩+18%·速度-2%', '✂️猎手 划转82%·墨扩-8%', '💖守域 复活保留65%·金币+10%',
       '🌀电光 转向+30%·速度+3%·墨扩-10%', '🪙黄金 金币+30%·速度-3%', '🌊深扩 墨扩+28%·速度-4%', '✂️玫猎 划转88%·墨扩-12%',
@@ -85,9 +87,36 @@ const STR = {
       '屠尾者·累计切尾30', '一局三切', '圈地百次', '大圈十次', '连打三天', '收藏家·6款皮肤'],
     chaseAch: (n: string, cur: number, tgt: number) => `🏆 成就「${n}」${cur}/${tgt}`,
     unlockCount: (a: number, b: number) => `🔓 解锁 ${a}/${b}`,
+    chain: (n: number, c: number) => `🔥 连杀 ×${n}！+🪙${c}`,
+    escape: (c: number) => `💨 险逃！+🪙${c}`,
+    bigLoop1: '🌊 大圈！', bigLoop2: '🌊🌊 墨浪大圈！', bigLoop3: '🌊🌊🌊 墨域海啸！',
+    rivalTag: '🎯复仇', rivalTitle: (n: string) => `🎯 宿敌 ${n} · 切掉它 +🪙100`,
+    revenge: (n: string, c: number) => `🎯 复仇成功！${n} +🪙${c}`,
+    rivalSet: (n: string) => `🎯 ${n} 成了你的宿敌，下局切掉它 +🪙100！`,
+    ghostBest: (b: string) => `👻 最佳 ${b}%`,
+    ghostDiff: (d: string) => `👻 距最佳还差 ${d}%`,
+    ghostBeat: (d: string) => `👻 超越最佳 +${d}%！`,
+    weekly: '周挑战', weeklyTitle: '🏆 周挑战',
+    weeklySub: (w: string) => `${w} · 本周固定地图+任务，完成 +🪙300`,
+    weeklyBest: '本周最佳', weeklyTodo: '本周未完成 · 🪙300', weeklyDone: '本周已完成 ✔',
+    weeklyStart: '▶ 挑战本周', weeklyReward: (c: number) => `🏆 周挑战完成 +🪙${c}`,
+    weeklyMission: (m: string, map: string) => `任务 ${m} · 地图 ${map}`,
+    bonusLine: (c: number) => `✨ 本局奖励 +🪙${c}（连杀/险逃/复仇）`,
+    more: '更多 · 加速 / 每日 / 皮肤 / 地图', moreClose: '收起 ▴',
+    help: '图鉴', helpTitle: '📖 图鉴 · 玩法',
+    helpBody: '拖动出领地，绕一圈回家占地；圈越大赚越多。切断对手尾巴夺其领地，别让自己的尾巴被切，也别撞上它。选任务、备加速、追解锁都在这里。',
+    archTitle: '🧬 流派组合（集齐两个强化激活质变）',
+    archNames: ['✂️ 断尾猎手', '🌊 墨潮扩散', '💨 疾风尾迹', '🛡️ 守域不灭'],
+    archEffects: ['切尾大溅射占领 + 连杀窗口45秒', '闭合后墨潮再扩 55%', '拉尾迹时移速 +20%', '护尾30秒后重新充能'],
+    archOn: (n: string) => `🧬 流派激活 · ${n}！`,
+    archTag: (n: string) => `🧬 激活${n}`,
+    archHud: (n: string) => `🧬 ${n}`,
+    archHint: '🧬 集齐两个强化激活流派', missionPick: '🎯 本局任务',
+    botTag: { greedy: '💰贪', hunter: '✂️猎', safe: '🛡️稳' },
+    moodTag: { agg: '🔥激进', calm: '🧊保守' },
   },
   en: {
-    title: 'INK FRONTIER', sub: 'Loop land · Cut tails · Flip the game', start: '▶ START', daily: 'Daily', skins: 'Skins', maps: 'Maps',
+    title: 'INK FRONTIER', sub: 'Loop. Cut tails. Flip it.', start: '▶ START', daily: 'Daily', skins: 'Skins', maps: 'Maps',
     boost: 'Share for ⚡30s boost', boostOn: '⚡ Boost ready', missionOccupy: 'Claim 15%', missionKill: 'Cut ×3', missionSurvive: 'Survive 3:00',
     reward2x: '🪙×2', guideOut: '👆 Drag out, loop back home!', guideCut: '✂️ Cut its tail!', guideDone: '🎉 Claimed! Bigger loops pay more',
     rank: (r: number) => `#${r}`, kills: (k: number) => `✂️ ×${k}`, you: 'YOU',
@@ -107,7 +136,7 @@ const STR = {
     titleNames: ['Ink Dot', 'Looper', 'Tail Hunter', 'Wave Rider', 'Land Baron', 'Neon Tyrant', 'Dominator', 'Ink Royalty'],
     nextTitle: (t: string, v: number) => `Title "${t}" · best ${v}%`,
     shareText: (p: string, k: number) => `I claimed ${p} in Ink Frontier with ${k} tail cuts! Come cut mine`,
-    missionHud: { occupy: (p: string) => `🎯 ${p}/15%`, kill: (k: number) => `🎯 ✂️${k}/3`, survive: (s: string) => `🎯 ⏱${s}/3:00` },
+    missionHud: { occupy: (_p: string) => `🎯 Claim goal 15%`, kill: (k: number) => `🎯 ✂️${k}/3`, survive: (s: string) => `🎯 ⏱${s}/3:00` },
     chaseSkin: (n: string, have: number, cost: number) => `🎨 ${cost - have}🪙 to unlock "${n}"`,
     chaseMap: (n: string, best: number, need: number) => `🗺️ ${(need - best).toFixed(1)}% best to unlock "${n}"`,
     chaseTitle: (n: string, best: number, need: number) => `🏅 ${(need - best).toFixed(1)}% best to reach "${n}"`,
@@ -120,7 +149,7 @@ const STR = {
     newUnlockMap: (n: string) => `🎉 New map "${n}" unlocked!`,
     newUnlockTitle: (n: string) => `🎉 New title "${n}"!`,
     affordSkin: (n: string) => `🎨 Enough coins for "${n}"`,
-    titleHud: (cur: string, next: string, p: string, need: number) => `🏅 ${cur} → ${next} ${p}/${need}%`,
+    titleHud: (cur: string, next: string, _p: string, _need: number) => `🏅 ${cur} → ${next}`,
     titleHudMax: (cur: string) => `🏅 ${cur}`,
     skinSkills: ['⚡Swift +4% speed · -8% ink', '🌊Ink +18% ink · -2% speed', '✂️Hunter 82% cut share · -8% ink', '💖Guard revive keeps 65% · +10% coins',
       '🌀Volt +30% turn · +3% speed · -10% ink', '🪙Gold +30% coins · -3% speed', '🌊Deep Ink +28% ink · -4% speed', '✂️Rose Hunter 88% cut · -12% ink',
@@ -140,6 +169,33 @@ const STR = {
       'Tail Reaper · 30 cuts total', 'Triple Cut in a run', '100 loops closed', '10 big loops', '3-day streak', 'Collector · 6 skins'],
     chaseAch: (n: string, cur: number, tgt: number) => `🏆 "${n}" ${cur}/${tgt}`,
     unlockCount: (a: number, b: number) => `🔓 ${a}/${b} unlocked`,
+    chain: (n: number, c: number) => `🔥 ${n}-KILL CHAIN! +🪙${c}`,
+    escape: (c: number) => `💨 CLOSE ESCAPE! +🪙${c}`,
+    bigLoop1: '🌊 BIG LOOP!', bigLoop2: '🌊🌊 INK WAVE!', bigLoop3: '🌊🌊🌊 INK TSUNAMI!',
+    rivalTag: '🎯REVENGE', rivalTitle: (n: string) => `🎯 Rival ${n} · cut it for +🪙100`,
+    revenge: (n: string, c: number) => `🎯 REVENGE! ${n} +🪙${c}`,
+    rivalSet: (n: string) => `🎯 ${n} is now your rival — cut it next run for +🪙100!`,
+    ghostBest: (b: string) => `👻 Best ${b}%`,
+    ghostDiff: (d: string) => `👻 ${d}% below your best`,
+    ghostBeat: (d: string) => `👻 New best by +${d}%!`,
+    weekly: 'Weekly', weeklyTitle: '🏆 Weekly Challenge',
+    weeklySub: (w: string) => `${w} · fixed map + mission all week, finish for +🪙300`,
+    weeklyBest: 'Best this week', weeklyTodo: 'Not done · 🪙300', weeklyDone: 'Done this week ✔',
+    weeklyStart: "▶ Play this week's", weeklyReward: (c: number) => `🏆 Weekly complete +🪙${c}`,
+    weeklyMission: (m: string, map: string) => `Mission ${m} · Map ${map}`,
+    bonusLine: (c: number) => `✨ Run bonuses +🪙${c} (chains/escapes/revenge)`,
+    more: 'More · Boost / Daily / Skins / Maps', moreClose: 'Less ▴',
+    help: 'Help', helpTitle: '📖 Help · How to play',
+    helpBody: 'Drag out of your land and loop back home to claim it — bigger loops pay more. Cut a rival tail to steal land; guard your own tail and never cross it. Missions, boosts and unlocks live here.',
+    archTitle: '🧬 Archetypes (collect both upgrades to transform)',
+    archNames: ['✂️ Tail Hunter', '🌊 Ink Tide', '💨 Slipstream', '🛡️ Undying Guard'],
+    archEffects: ['Big cut splash-claim + 45s chain window', 'Closing sends a 55% second ink tide', '+20% speed while trailing', 'Tail shield recharges after 30s'],
+    archOn: (n: string) => `🧬 Archetype · ${n}!`,
+    archTag: (n: string) => `🧬 Activates ${n}`,
+    archHud: (n: string) => `🧬 ${n}`,
+    archHint: '🧬 Collect both upgrades to activate an archetype', missionPick: '🎯 Mission',
+    botTag: { greedy: '💰Greedy', hunter: '✂️Hunter', safe: '🛡️Safe' },
+    moodTag: { agg: '🔥AGGRO', calm: '🧊CALM' },
   },
 } as const;
 type Str = typeof STR.zh;
@@ -152,10 +208,11 @@ interface Save {
   dailyStreak: number; lastDailyDate: string; // 每日连打（复玩钩子）
   achDone: number[]; maxKills: number; totalLoops: number; bigLoops: number;
   revives: number; missionsDone: number; maxStreak: number; boostKind: 'speed' | 'ink' | 'cut';
+  rival: string; weeklyWeek: string; weeklyBest: number; weeklyDoneWeek: string;
 }
 const SAVE_KEY = 'ink-frontier:save-v1';
 function loadSave(): Save {
-  const dflt: Save = { coins: 0, best: 0, games: 0, totalKills: 0, skinsOwned: [0], skin: 0, map: 0, lang: 'zh', sound: true, dailyDate: '', dailyBest: 0, firstDone: false, dailyStreak: 0, lastDailyDate: '', achDone: [], maxKills: 0, totalLoops: 0, bigLoops: 0, revives: 0, missionsDone: 0, maxStreak: 0, boostKind: 'speed' };
+  const dflt: Save = { coins: 0, best: 0, games: 0, totalKills: 0, skinsOwned: [0], skin: 0, map: 0, lang: 'zh', sound: true, dailyDate: '', dailyBest: 0, firstDone: false, dailyStreak: 0, lastDailyDate: '', achDone: [], maxKills: 0, totalLoops: 0, bigLoops: 0, revives: 0, missionsDone: 0, maxStreak: 0, boostKind: 'speed', rival: '', weeklyWeek: '', weeklyBest: 0, weeklyDoneWeek: '' };
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) { const p = JSON.parse(raw) as Partial<Save>; Object.assign(dflt, p); }
@@ -172,6 +229,11 @@ function loadSave(): Save {
   for (const k of ['maxKills', 'totalLoops', 'bigLoops', 'revives', 'missionsDone', 'maxStreak'] as const)
     dflt[k] = clamp(Math.floor(dflt[k]) || 0, 0, 1e9);
   if (!['speed', 'ink', 'cut'].includes(dflt.boostKind)) dflt.boostKind = 'speed';
+  // 宿敌/周挑战坏档清洗：名字不在机器人名单、周键非字符串一律回空
+  if (typeof dflt.rival !== 'string' || !['Momo', 'Kite', 'Rex', 'Luna', 'Bolt', 'Ivy', 'Zed'].includes(dflt.rival)) dflt.rival = '';
+  if (typeof dflt.weeklyWeek !== 'string') dflt.weeklyWeek = ''; else dflt.weeklyWeek = dflt.weeklyWeek.slice(0, 16);
+  if (typeof dflt.weeklyDoneWeek !== 'string') dflt.weeklyDoneWeek = ''; else dflt.weeklyDoneWeek = dflt.weeklyDoneWeek.slice(0, 16);
+  dflt.weeklyBest = clamp(dflt.weeklyBest || 0, 0, 100);
   const q = params.get('lang');
   if (q === 'zh' || q === 'en') dflt.lang = q;
   return dflt;
@@ -201,13 +263,20 @@ const SKIN_SKILLS: Skill[] = [
   SK({ speed: 1.03, ink: 1.15, cut: 0.85, coins: 1.15 }),
 ];
 // 局内构筑三选一：占领跨过门槛触发，强化只在本局、可叠加（护尾限 1 层）
-const DRAFT_AT = [0.025, 0.06, 0.11, 0.17];
+const DRAFT_AT = [0.018, 0.045, 0.09, 0.14]; // 第三打磨轮：首选提前到 1.8%，流派开局预置半个（见 startRun）
 const BUFFS = [
   { id: 'speed', icon: '⚡', max: 3 }, { id: 'ink', icon: '🌊', max: 3 }, { id: 'cut', icon: '✂️', max: 2 },
   { id: 'turn', icon: '🌀', max: 2 }, { id: 'shield', icon: '🛡️', max: 1 }, { id: 'coins', icon: '🪙', max: 3 },
   { id: 'dominance', icon: '👑', max: 2 }, { id: 'revive', icon: '💖', max: 2 }, { id: 'ignite', icon: '🔥', max: 3 },
 ] as const;
 type BuffId = typeof BUFFS[number]['id'];
+// 流派组合（第二打磨轮）：集齐特定两个强化激活质变效果，强化不再只是百分比
+const ARCHETYPES: { id: string; need: [BuffId, BuffId] }[] = [
+  { id: 'hunter', need: ['cut', 'turn'] },      // 断尾猎手：切尾溅射占领+连杀窗口延长
+  { id: 'tide', need: ['ink', 'dominance'] },   // 墨潮扩散：闭合墨潮再扩一波
+  { id: 'wind', need: ['speed', 'ignite'] },    // 疾风尾迹：拉尾迹加速带
+  { id: 'guard', need: ['shield', 'revive'] },  // 守域不灭：护尾充能
+];
 // 成就 12 个（解锁总量 6 图+12 皮肤+8 称号+12 成就=38），达成自动发金币
 const ACH_TARGET = [3, 10, 25, 40, 1, 10, 30, 3, 100, 10, 3, 6];
 const ACH_REWARD = [50, 100, 300, 800, 50, 150, 400, 200, 150, 200, 200, 300];
@@ -260,6 +329,16 @@ class AudioEngine {
   kill() { this.noise(0.3, 0.25); this.tone(880, 0.3, 'sawtooth', 0.1, -520); this.tone(1320, 0.25, 'triangle', 0.14, 0, 0.06); }
   death() { this.tone(320, 0.6, 'sawtooth', 0.16, -240); this.noise(0.5, 0.2); }
   unlock() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.15, 0, i * 0.08)); }
+  chain(n: number) { // 连杀音阶上行：连得越多起音越高
+    const base = 523 * Math.pow(2, Math.min(8, (n - 2) * 2 + 2) / 12);
+    [0, 4, 7, 12].forEach((s, i) => this.tone(base * Math.pow(2, s / 12), 0.22, 'triangle', 0.16, 0, i * 0.055));
+    this.noise(0.25, 0.18);
+  }
+  tick(whole: number) { // 占领跨整点：音高随整点上行（12 个半音一循环）
+    const f = 587 * Math.pow(2, (whole % 12) / 12);
+    this.tone(f, 0.1, 'triangle', 0.1); this.tone(f * 2, 0.07, 'sine', 0.045, 0, 0.02);
+  }
+  escape() { this.noise(0.22, 0.1); this.tone(740, 0.28, 'sine', 0.13, 520); }
   startBgm() {
     if (this.bgmTimer) return;
     const chords = [[110, 220, 261.6, 329.6], [87.3, 174.6, 220, 261.6], [98, 196, 246.9, 293.7], [130.8, 196, 261.6, 392]];
@@ -284,6 +363,8 @@ interface Ent {
   tx: number; ty: number; phase: 'out' | 'loop' | 'home' | 'hunt' | 'script';
   wp: { x: number; y: number }[]; think: number; respawnAt: number; restUntil: number;
   scripted: boolean; invulnUntil: number; lastCell: number;
+  // 每局随机性格（±30% 扰动）+ 中局形势修正（落后激进/领先保守），eff* 为当下有效倍率
+  pLoop: number; pHunt: number; pSafe: number; effLoop: number; effHunt: number; effSafe: number; mood: number;
 }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number; shape: number } // shape 0 圆点 1 菱形碎片 2 环境浮尘
 interface Wave { x: number; y: number; r: number; color: number; alpha: number }
@@ -308,7 +389,7 @@ class Game {
   rng = mulberry32(12345);
   time = 0; timeScale = 1; slowmoUntil = 0;
   mission: Mission = 'occupy';
-  mode: 'normal' | 'daily' = 'normal';
+  mode: 'normal' | 'daily' | 'weekly' = 'normal';
   mapId = this.save.map;
   kills = 0; maxLoop = 0; firstCloseAt = -1; reviveUsed = false; boostUntil = 0; boostReady = false;
   dominanceOn = false; missionDone = false; settledCoins = 0; doubled = false;
@@ -327,10 +408,18 @@ class Game {
   deathCause: 'cut' | 'self' = 'cut';
   milestoneHit = 0; settlePrevBest = 0; settlePrevCoins = 0; ambientAt = 0;
   buffs: Partial<Record<BuffId, number>> = {}; draftIdx = 0; shieldUsed = false;
+  titleMoreOpen = false; archActive: string[] = []; seedArch = 1; simPref = 0; shieldRechargeAt = 0; boardCache = ''; hudCache = new Map<string, string>();
   boostKind: BoostKind = 'speed'; settleAch: string[] = [];
+  // 打磨轮（纯增量，不碰平衡）：连杀连锁/险逃/宿敌/周挑战/整点滴答
+  chain = 0; lastKillAt = -999; runBonus = 0; escapes = 0;
+  dangerArmedAt = -999; escapeCdUntil = 0; dangerCheckAt = 0; lastWholePct = 0;
+  rivalAtStart = ''; lastKillerName = ''; weeklyRewardGot = 0;
+  // 地面烘焙（arena 墨浪采样）：空地/void 底色 + 领地墨迹明暗纹样，预计算后 paint 只查表
+  groundEmpty: Uint8ClampedArray | null = null; groundVoid: Uint8ClampedArray | null = null;
+  shadePat: Uint8Array[] = []; boardAt = 0; staticDrawn = false;
 
   constructor() {
-    this.texCanvas.width = N; this.texCanvas.height = N;
+    this.texCanvas.width = TEX; this.texCanvas.height = TEX;
     let did = '';
     try { did = localStorage.getItem('ink-frontier:device') || ''; } catch { /* noop */ }
     if (!did) { did = 'd' + Math.random().toString(36).slice(2, 10); try { localStorage.setItem('ink-frontier:device', did); } catch { /* noop */ } }
@@ -378,9 +467,9 @@ class Game {
     this.owner[cell] = id;
     if (id >= 0) this.counts[id]++;
     this.dirtyTex = true;
-    // 半径 2 邻格一并重绘：领地发光边缘+内圈高光随边界移动（纯纹理，不碰判定）
+    // 半径 1 邻格重绘足够：高光描边/外圈光边只依赖直接邻格（原半径 3 脏格量 5 倍，拖帧）
     const cx = cell % N, cy = (cell / N) | 0;
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const nx = cx + dx, ny = cy + dy;
       if (nx >= 0 && nx < N && ny >= 0 && ny < N) this.dirtyCells.add(ny * N + nx);
     }
@@ -411,7 +500,8 @@ class Game {
 
   newEnt(id: number, kind: Ent['kind'], name: string, color: number): Ent {
     return { id, kind, name, color, x: 90, y: 90, angle: 0, desired: 0, speed: PLAYER_SPEED, alive: false,
-      trail: [], homeX: 90, homeY: 90, tx: 90, ty: 90, phase: 'out', wp: [], think: 0, respawnAt: 0, restUntil: 0, scripted: false, invulnUntil: 0, lastCell: -1 };
+      trail: [], homeX: 90, homeY: 90, tx: 90, ty: 90, phase: 'out', wp: [], think: 0, respawnAt: 0, restUntil: 0, scripted: false, invulnUntil: 0, lastCell: -1,
+      pLoop: 1, pHunt: 1, pSafe: 1, effLoop: 1, effHunt: 1, effSafe: 1, mood: 0 };
   }
 
   // 本局有效修正 = 皮肤技能 × 任务加成 × 构筑叠加 × 加速（选什么就打什么流派）
@@ -428,7 +518,16 @@ class Game {
       dominanceAt: Math.max(0.15, DOMINANCE - 0.04 * (b.dominance || 0)),
     };
   }
-  applyBuff(id: BuffId) {
+  // 流派：由已选强化推导，集齐两个组件即激活（质变效果在击杀/闭合/移动/护尾处生效）
+  archState() {
+    return ARCHETYPES.map((a, i) => {
+      const have = a.need.filter(n => (this.buffs[n] || 0) > 0).length;
+      return { ...a, i, have, active: have >= 2 };
+    });
+  }
+  archOn(id: string) { return this.archActive.includes(id); }
+  applyBuff(id: BuffId): string | null {
+    let freshArch: string | null = null;
     this.buffs[id] = (this.buffs[id] || 0) + 1;
     if (id === 'ignite') { // 立刻燃速：无加速在身给 12 秒疾风，有则延长
       if (this.time >= this.boostUntil) this.boostKind = 'speed';
@@ -436,30 +535,94 @@ class Game {
     }
     if (id === 'dominance') this.checkDominance();
     this.track('draft_pick', { buff: id, level: this.draftIdx, pct: +(this.pct(0) * 100).toFixed(1) });
+    // 新激活流派：横幅+音效（模拟里只记状态，分布含流派效应）
+    for (const a of this.archState()) {
+      if (a.active && !this.archActive.includes(a.id)) {
+        this.archActive.push(a.id); freshArch = a.id;
+        this.track('archetype_on', { arch: a.id, pct: +(this.pct(0) * 100).toFixed(1) });
+        if (!this.simMode) {
+          this.banner(this.t.archOn(this.t.archNames[a.i]));
+          this.audio.unlock();
+          const p = this.ents[0];
+          if (p) { this.burst(p.x, p.y, 0xffd75d, 90, 2); this.waves.push({ x: p.x, y: p.y, r: 1.5, color: 0xffd75d, alpha: 0.8 }); }
+        }
+      }
+    }
+    return freshArch;
   }
   // 构筑三选一：占领跨门槛暂停选强化；模拟代打自动选（分布含构筑效应）
   checkDraft() {
     if (this.state !== 'playing' || this.draftIdx >= DRAFT_AT.length) return;
     if (this.pct(0) < DRAFT_AT[this.draftIdx]) return;
     const pool = BUFFS.filter(bf => (this.buffs[bf.id] || 0) < bf.max);
+    if (!pool.length) { this.draftIdx++; return; }
+    // 去趋同发牌：凑半流派的另一半必进（至多两条），其余槽位优先给未出现过的流派方向，
+    // 首选三卡必含 ≥2（实际 3）个不同流派方向，玩家每局都有真实分叉而非固定一条
     const offer: typeof BUFFS[number][] = [];
-    const bag = [...pool];
-    while (offer.length < Math.min(3, bag.length)) offer.push(bag.splice(Math.floor(this.rng() * bag.length), 1)[0]);
-    if (!offer.length) { this.draftIdx++; return; }
-    if (this.simMode) { this.applyBuff(offer[0].id); this.draftIdx++; this.checkDraft(); return; }
+    const dirOf = (id: BuffId) => ARCHETYPES.findIndex(a => a.need.includes(id));
+    const pushBuff = (id: BuffId) => {
+      const bf = BUFFS.find(x => x.id === id);
+      if (bf && pool.includes(bf) && !offer.includes(bf) && offer.length < 3) offer.push(bf);
+    };
+    // 已激活一个流派后不再保送另一半：本局身份已定，第二流派只能靠随机抽到
+    const halves = this.archActive.length ? [] : this.archState().filter(a => a.have === 1);
+    // 模拟时偏好流派的另一半排最前，保证它一定进三选一（真人局无偏好，按流派序）
+    halves.sort((a, b) => (this.simMode && b.i === this.simPref ? 1 : 0) - (this.simMode && a.i === this.simPref ? 1 : 0));
+    for (const h of halves.slice(0, 2)) pushBuff(h.need.find(n => !((this.buffs[n] || 0) > 0))!);
+    const otherDirs = ARCHETYPES.map((a, i) => i)
+      .filter(i => !offer.some(bf => dirOf(bf.id) === i) && this.archState()[i].have === 0);
+    // 其它方向随机抽（不固定陪跑流派），出主动半边
+    while (offer.length < 3 && otherDirs.length) {
+      const di = otherDirs.splice(Math.floor(this.rng() * otherDirs.length), 1)[0];
+      pushBuff(ARCHETYPES[di].need[0]);
+    }
+    const bag = pool.filter(bf => !offer.includes(bf));
+    while (offer.length < Math.min(3, pool.length) && bag.length)
+      offer.push(bag.splice(Math.floor(this.rng() * bag.length), 1)[0]);
+    // 洗牌：激活卡不固定在某个位置
+    for (let i = offer.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [offer[i], offer[j]] = [offer[j], offer[i]]; }
+    if (this.simMode) { // 代打按局随机偏好选卡：偏好流派优先，其次能激活的，再带随机抖动
+      const score = (bf: typeof BUFFS[number]) => {
+        const d = dirOf(bf.id);
+        let v = this.rng() * 1.2;
+        if (d === this.simPref) v += this.archState()[d].have === 1 ? 3 : 2;
+        else if (d >= 0 && this.archState()[d].have === 1) v += 0.6;
+        return v;
+      };
+      const pick = [...offer].sort((a, b) => score(b) - score(a))[0];
+      this.applyBuff(pick.id); this.draftIdx++; this.checkDraft(); return;
+    }
     this.state = 'draft'; this.syncHud();
     const t = this.t;
+    // 面板简化：只露 3 卡 + 一行流派提示，4 流派说明收进「?」展开（首局不砸说明墙）
+    const halfArch = this.archState().find(a => a.have === 1);
+    const hintTx = this.archActive.length
+      ? `${t.archHint} · ${t.archHud(this.archActive.map(id => t.archNames[ARCHETYPES.findIndex(a => a.id === id)]).join(' '))}`
+      : halfArch ? `${t.archHint} · ${t.archNames[halfArch.i]} 1/2` : t.archHint;
+    const archHtml = `<div class="arch-hint"><span>${hintTx}</span><button id="btn-arch-help" aria-label="?">?</button></div>
+      <div id="arch-detail" style="display:none">
+      <div class="sub" style="margin:8px 0 0">${t.archTitle}</div>
+      <div class="arch-grid">${this.archState().map(a => `<div class="arch ${a.active ? 'on' : ''}" data-arch="${a.id}">
+        <div class="an">${t.archNames[a.i]} ${a.active ? '✔' : `${a.have}/2`}</div>
+        <div class="ap">${a.need.map(n => `${(this.buffs[n] || 0) > 0 ? '✔' : '○'} ${t.buffs[BUFFS.findIndex(x => x.id === n)][0]}`).join(' + ')}</div>
+        <div class="ae">${t.archEffects[a.i]}</div></div>`).join('')}</div></div>`;
     this.panel(`<h2>${t.draftTitle}</h2><div class="sub">${t.draftSub(pctStr(this.pct(0)))}</div>
       <div class="cards draft">${offer.map(bf => {
         const bi = BUFFS.indexOf(bf), lv = this.buffs[bf.id] || 0;
+        const completes = this.archState().find(a => a.have === 1 && a.need.includes(bf.id));
         return `<button class="card" data-buff="${bf.id}"><span class="ic" style="font-size:40px">${bf.icon}</span>
-          <span class="tx">${t.buffs[bi][0]}${lv ? ' Lv' + (lv + 1) : ''}</span><span class="perk">${t.buffs[bi][1]}</span></button>`;
-      }).join('')}</div>`, 'draft');
+          <span class="tx">${t.buffs[bi][0]}${lv ? ' Lv' + (lv + 1) : ''}</span><span class="perk">${t.buffs[bi][1]}</span>
+          ${completes ? `<span class="arch-tag">${t.archTag(t.archNames[completes.i])}</span>` : ''}</button>`;
+      }).join('')}</div>${archHtml}`, 'draft');
+    this.on('btn-arch-help', () => {
+      const d = $('arch-detail');
+      d.style.display = d.style.display === 'none' ? 'block' : 'none';
+    });
     document.querySelectorAll('[data-buff]').forEach(el => el.addEventListener('click', () => {
       this.audio.init(); this.audio.unlock();
       const id = (el as HTMLElement).dataset.buff as BuffId;
-      this.applyBuff(id); this.draftIdx++;
-      this.banner(this.t.buffGot(this.t.buffs[BUFFS.findIndex(x => x.id === id)][0]));
+      const freshArch = this.applyBuff(id); this.draftIdx++;
+      if (!freshArch) this.banner(this.t.buffGot(this.t.buffs[BUFFS.findIndex(x => x.id === id)][0]));
       this.closePanel(); this.state = 'playing'; this.syncHud();
       this.checkDraft(); // 一跳跨两档：接着选下一张
     }));
@@ -483,14 +646,34 @@ class Game {
     return fresh;
   }
 
-  startRun(mode: 'normal' | 'daily' = 'normal') {
+  weeklyKey(d = new Date()): string { // ISO 周键，如 2026-W52（周挑战种子）
+    const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    const day = date.getUTCDay() || 7;
+    date.setUTCDate(date.getUTCDate() + 4 - day);
+    const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+    const week = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+    return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+  }
+  challengeFor(seedStr: string) { // 每日/周挑战共用：种子定地图+任务，整段时间内固定
+    let h = 0; for (const c of seedStr) h = (h * 31 + c.charCodeAt(0)) | 0;
+    return { hash: h, mapId: Math.abs(h) % 6,
+      mission: (['occupy', 'kill', 'survive'] as Mission[])[Math.abs(h >> 3) % 3] };
+  }
+  weeklyState() {
+    const key = this.weeklyKey(), c = this.challengeFor(key);
+    return { key, mapId: c.mapId, mission: c.mission,
+      done: this.save.weeklyDoneWeek === key,
+      best: this.save.weeklyWeek === key ? this.save.weeklyBest : 0 };
+  }
+
+  startRun(mode: 'normal' | 'daily' | 'weekly' = 'normal') {
     this.mode = mode;
-    const today = new Date().toISOString().slice(0, 10);
-    if (mode === 'daily') {
-      let h = 0; for (const c of today) h = (h * 31 + c.charCodeAt(0)) | 0;
-      this.rng = mulberry32(h);
-      this.mapId = Math.abs(h) % 6;
-      this.mission = (['occupy', 'kill', 'survive'] as Mission[])[Math.abs(h >> 3) % 3];
+    if (mode === 'daily' || mode === 'weekly') {
+      const seedStr = mode === 'daily' ? new Date().toISOString().slice(0, 10) : this.weeklyKey();
+      const c = this.challengeFor(seedStr);
+      this.rng = mulberry32(c.hash);
+      this.mapId = c.mapId;
+      this.mission = c.mission;
     } else {
       this.rng = mulberry32(this.simMode ? 12345 + this.simRun * 7919
         : params.has('seed') ? Number(params.get('seed')) : (Math.random() * 1e9) | 0);
@@ -503,8 +686,20 @@ class Game {
     this.scriptSpawned = false; this.guideStage = 0;
     this.boostUntil = this.boostReady ? 30 : 0; this.boostReady = false;
     this.boostKind = this.save.boostKind;
-    this.buffs = {}; this.shieldUsed = false;
-    this.draftIdx = this.firstRun ? 1 : 0; // 首局第一档跳过，先学圈地切尾，6% 再选构筑
+    // 开局预置半个流派（主动半边，开局就打得出流派手感）：按任务加权在 4 流派间轮换——
+    // 任务对应流派权重 2、其余各 1（占领偏墨潮/切尾偏猎手/存活偏守域，疾风靠随机），不再人人墨潮；
+    // 首选三选一必出另一半且含其它流派方向，1.8% 即可分叉激活
+    const missionArch = this.mission === 'occupy' ? 1 : this.mission === 'kill' ? 0 : 3;
+    let roll = this.rng() * 5;
+    this.seedArch = missionArch;
+    for (let i = 0; i < 4; i++) { roll -= i === missionArch ? 2 : 1; if (roll < 0) { this.seedArch = i; break; } }
+    this.simPref = Math.floor(this.rng() * 4); // 模拟代打本局偏好流派（真人局不用）
+    this.buffs = { [ARCHETYPES[this.seedArch].need[0]]: 1 };
+    this.shieldUsed = false; this.archActive = []; this.shieldRechargeAt = 0;
+    this.chain = 0; this.lastKillAt = -999; this.runBonus = 0; this.escapes = 0;
+    this.dangerArmedAt = -999; this.escapeCdUntil = 0; this.dangerCheckAt = 0;
+    this.rivalAtStart = this.save.rival; this.lastKillerName = ''; this.weeklyRewardGot = 0;
+    this.draftIdx = 0; // 首局也 1.8% 首选：流派激活要早，暂停选卡本身就是教学
     this.particles = []; this.waves = [];
     // 玩家出生：靠近中心的可玩点
     const pSpawn = this.mapId === 3 ? { x: 90, y: 28 } : this.findSpawn(90, 90, []);
@@ -516,6 +711,11 @@ class Game {
     kinds.forEach((kind, i) => {
       const bot = this.newEnt(i + 1, kind, BOT_NAMES[i], BOT_COLORS[i]);
       bot.speed = BOT_SPEED[kind];
+      // 每局随机性格：贪心圈距/猎手耐心/保守半径各 ±30% 扰动（均值 1，不动平衡带）
+      bot.pLoop = 0.7 + this.rng() * 0.6;
+      bot.pHunt = 0.7 + this.rng() * 0.6;
+      bot.pSafe = 0.7 + this.rng() * 0.6;
+      bot.effLoop = bot.pLoop; bot.effHunt = bot.pHunt; bot.effSafe = bot.pSafe;
       const delayed = this.firstRun && i === 6; // 首局第 7 只 28 秒路过引导切尾
       if (!delayed) {
         const s = this.findSpawn(90 + Math.cos(i / 7 * Math.PI * 2) * 55, 90 + Math.sin(i / 7 * Math.PI * 2) * 55, this.ents);
@@ -524,6 +724,7 @@ class Game {
       }
       this.ents.push(bot);
     });
+    this.lastWholePct = Math.floor(this.pct(0) * 100);
     this.state = 'playing';
     this.track('run_start', { map: this.mapId, mission: this.mission, mode, first: this.firstRun });
     this.track('mission_choice', { mission: this.mission, mode });
@@ -566,30 +767,38 @@ class Game {
     if (gained > 0) { e.homeX = gx / gained; e.homeY = gy / gained; }
     // 玩家墨扩加成：新墨向外扩散，圈越大扩得越多（不踩任何人尾迹）
     if (e.id === 0 && gained >= 24) {
-      let budget = Math.round(gained * inkBonusRate(gained / this.playable) * this.mods().ink);
-      const seen = new Uint8Array(N * N);
-      let frontier = gainedCells;
-      for (const c of frontier) seen[c] = 1;
-      while (budget > 0 && frontier.length) {
-        const next: number[] = [];
-        for (const c of frontier) {
-          if (budget <= 0) break;
-          const x = c % N, y = (c / N) | 0;
-          const nb = [x > 0 ? c - 1 : -1, x < N - 1 ? c + 1 : -1, y > 0 ? c - N : -1, y < N - 1 ? c + N : -1];
-          for (const n of nb) {
+      const baseBudget = Math.round(gained * inkBonusRate(gained / this.playable) * this.mods().ink);
+      // 墨潮扩散流派：第一波墨扩完后，墨潮再扩一波（预算为第一波 30%）
+      const waves = this.archOn('tide') ? [baseBudget, Math.round(baseBudget * 0.55)] : [baseBudget];
+      for (const waveBudget of waves) {
+        let budget = waveBudget;
+        const seen = new Uint8Array(N * N);
+        let frontier = gainedCells;
+        for (const c of frontier) seen[c] = 1;
+        while (budget > 0 && frontier.length) {
+          const next: number[] = [];
+          for (const c of frontier) {
             if (budget <= 0) break;
-            if (n < 0 || seen[n] || this.owner[n] === -2 || this.owner[n] === 0) continue;
-            seen[n] = 1;
-            if (this.trailOwner[n] >= 0) continue; // 尾迹格不扩、不误杀
-            this.setOwner(n, 0); gained++; budget--; next.push(n);
+            const x = c % N, y = (c / N) | 0;
+            const nb = [x > 0 ? c - 1 : -1, x < N - 1 ? c + 1 : -1, y > 0 ? c - N : -1, y < N - 1 ? c + N : -1];
+            for (const n of nb) {
+              if (budget <= 0) break;
+              if (n < 0 || seen[n] || this.owner[n] === -2 || this.owner[n] === 0) continue;
+              seen[n] = 1;
+              if (this.trailOwner[n] >= 0) continue; // 尾迹格不扩、不误杀
+              this.setOwner(n, 0); gained++; budget--; next.push(n);
+            }
           }
+          frontier = next;
         }
-        frontier = next;
       }
+      if (waves.length > 1 && !this.simMode)
+        this.waves.push({ x: e.x, y: e.y, r: 2.5, color: e.color, alpha: 0.65 });
     }
-    // 机器人闭合后休整一会再出门，压低占领速度
+    // 机器人闭合后休整一会再出门，压低占领速度；落后休整短（激进追赶）、领先休整长（保守）
     if (e.id !== 0 && gained > 0)
-      e.restUntil = this.time + (e.kind === 'greedy' ? 2.4 : e.kind === 'safe' ? 4.0 : 3.0) + this.rng() * 2.0;
+      e.restUntil = this.time + ((e.kind === 'greedy' ? 2.4 : e.kind === 'safe' ? 4.0 : 3.0) + this.rng() * 2.0)
+        * (e.mood > 0 ? 0.65 : e.mood < 0 ? 1.35 : 1) / Math.max(0.7, e.pLoop);
     const frac = gained / this.playable;
     if (e.id === 0) this.onPlayerClose(frac, gained);
     else if (!this.simMode && gained >= 24) this.onBotClose(e, frac); // 机器人事件演出分级（纯表现）
@@ -605,17 +814,30 @@ class Game {
       if (this.firstRun && this.guideStage === 0) { this.guideStage = 1; this.showGuide(this.t.guideDone, 2600); }
     }
     const tier = frac >= BIG_LOOP ? 2 : frac >= 0.008 ? 1 : 0;
-    this.burst(p.x, p.y, p.color, [18, 48, 150][tier], tier);
-    this.audio.close(tier);
-    if (tier === 1 && !this.simMode) this.waves.push({ x: p.x, y: p.y, r: 1.5, color: p.color, alpha: 0.45 });
-    if (frac >= BIG_LOOP) {
-      this.waves.push({ x: p.x, y: p.y, r: 2, color: p.color, alpha: 0.85 });
-      this.waves.push({ x: p.x, y: p.y, r: 0.5, color: 0xffffff, alpha: 0.6 });
-      this.banner(`${this.t.bigLoop} ${pctStr(frac)} · ${this.t.rank(this.rankOf(0))}`);
-      this.scene.cameras.main.shake(220, 0.006);
-      this.track('big_loop', { frac: +frac.toFixed(4), pct: +pctStr(this.pct(0)).slice(0, -1), rank: this.rankOf(0) });
+    // 大圈三档演出：≥1.5% 大圈 / ≥3% 墨浪 / ≥6% 海啸，横幅文案+墨浪层数+震屏分级
+    const loopTier = frac >= 0.06 ? 3 : frac >= BIG_LOOP ? 2 : frac >= 0.015 ? 1 : 0;
+    this.burst(p.x, p.y, p.color, [18, 48, 150][tier] + (loopTier === 3 ? 90 : 0), tier);
+    this.audio.close(Math.max(tier, loopTier));
+    if (tier === 1 && loopTier === 0 && !this.simMode) this.waves.push({ x: p.x, y: p.y, r: 1.5, color: p.color, alpha: 0.45 });
+    if (loopTier >= 1 && !this.simMode) {
+      for (let i = 0; i < loopTier; i++)
+        this.waves.push({ x: p.x, y: p.y, r: 2 - i * 0.65, color: i === loopTier - 1 && loopTier > 1 ? 0xffffff : p.color, alpha: 0.85 - i * 0.18 });
+      const label = [this.t.bigLoop1, this.t.bigLoop2, this.t.bigLoop3][loopTier - 1];
+      this.banner(`${label} +${pctStr(frac)} · ${this.t.rank(this.rankOf(0))}`);
+      this.scene.cameras.main.shake(130 + loopTier * 90, 0.003 + loopTier * 0.0027);
     }
+    if (frac >= BIG_LOOP)
+      this.track('big_loop', { frac: +frac.toFixed(4), pct: +pctStr(this.pct(0)).slice(0, -1), rank: this.rankOf(0), loopTier });
     if (gained >= 8) this.floatText(p.x, p.y - 2, `+${pctStr(frac)}`, '#7dffb2');
+    // 险逃：敌头逼近尾迹后安全回家，+金币浮字，25 秒冷却防刷
+    if (!this.simMode && this.dangerArmedAt > 0 && this.time - this.dangerArmedAt <= 14 && this.time >= this.escapeCdUntil) {
+      this.escapes++; this.runBonus += 20; this.escapeCdUntil = this.time + 25; this.dangerArmedAt = -999;
+      this.floatText(p.x, p.y - 4.6, this.t.escape(20), '#ffd75d');
+      this.burst(p.x, p.y, 0xffd75d, 36, 1);
+      this.audio.escape();
+      this.track('escape', { escapes: this.escapes, pct: +(this.pct(0) * 100).toFixed(1) });
+    } else if (this.time - this.dangerArmedAt > 14) this.dangerArmedAt = -999;
+    this.checkPctTick();
     this.checkMilestone();
     this.checkDominance();
     this.checkMission();
@@ -638,6 +860,13 @@ class Game {
         this.audio.unlock();
       }
     }
+  }
+  // 占领%跨整点滴答，音高随整点上行
+  checkPctTick() {
+    if (this.simMode) return;
+    const whole = Math.floor(this.pct(0) * 100);
+    if (whole > this.lastWholePct) this.audio.tick(whole);
+    this.lastWholePct = Math.max(this.lastWholePct, whole);
   }
   // 机器人闭合：中圈小爆点、大圈墨浪+浮字（不抢横幅，玩家事件优先）
   onBotClose(e: Ent, frac: number) {
@@ -680,6 +909,7 @@ class Game {
       // 护尾构筑：挡一次被切（自切不挡），回老家保领地
       if (!selfCut && (this.buffs.shield || 0) > 0 && !this.shieldUsed && this.state === 'playing') {
         this.shieldUsed = true; victim.alive = true; victim.trail = [];
+        if (this.archOn('guard')) this.shieldRechargeAt = this.time + 30; // 守域不灭：护尾 30 秒后重新充能
         victim.invulnUntil = this.time + 3;
         const hx = clamp(Math.round(victim.homeX), 4, N - 5), hy = clamp(Math.round(victim.homeY), 4, N - 5);
         this.grantSpawn(victim, this.isPlayable(hx, hy) ? hx : 90, this.isPlayable(hx, hy) ? hy : 90);
@@ -689,6 +919,11 @@ class Game {
         return;
       }
       this.deathCause = selfCut ? 'self' : 'cut';
+      this.lastKillerName = killer && killer.id > 0 ? killer.name : '';
+      // 宿敌：杀死玩家的机器人记名落存档，下局标复仇目标
+      if (!selfCut && killer && killer.id > 0 && !this.simMode) {
+        this.save.rival = killer.name; this.persist();
+      }
       this.audio.death();
       this.scene.cameras.main.shake(300, 0.01);
       this.track('death', { pct: +(this.pct(0) * 100).toFixed(1), t: Math.round(this.time), cause: this.deathCause, killer: killer?.name });
@@ -705,19 +940,46 @@ class Game {
     }
     const share = Math.floor(cells.length * (killer && killer.id === 0 ? this.mods().cut : 0.5));
     cells.forEach((c, i) => this.setOwner(c, killer && i < share ? killer.id : -1));
+    // 断尾猎手流派：切尾溅射——被切者头周围一圈墨溅占领（不踩尾迹、不误杀）
+    if (killer && killer.id === 0 && this.archOn('hunter')) {
+      const vx = Math.round(victim.x), vy = Math.round(victim.y);
+      for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+        if (dx * dx + dy * dy > 26) continue; // 大溅射半径 5 格（原 3），切尾质变肉眼可见
+        const nx = vx + dx, ny = vy + dy;
+        if (!this.isPlayable(nx, ny)) continue;
+        const c = idx(nx, ny);
+        if (this.owner[c] !== 0 && this.trailOwner[c] < 0) this.setOwner(c, 0);
+      }
+      if (!this.simMode) this.waves.push({ x: victim.x, y: victim.y, r: 1, color: killer.color, alpha: 0.9 });
+    }
     victim.respawnAt = this.time + 6;
     if (killer && killer.id === 0) {
       this.kills++;
+      // 连杀连锁：30 秒内连切计数，×2 起横幅+金币加成+音阶上行
+      this.chain = this.time - this.lastKillAt <= (this.archOn('hunter') ? 45 : 30) ? this.chain + 1 : 1;
+      this.lastKillAt = this.time;
+      const chainBonus = this.chain >= 2 ? Math.min(120, 30 * (this.chain - 1)) : 0;
+      this.runBonus += chainBonus;
+      const revenge = !!this.rivalAtStart && victim.name === this.rivalAtStart;
+      if (revenge) {
+        this.runBonus += 100; this.rivalAtStart = '';
+        if (!this.simMode && this.save.rival === victim.name) { this.save.rival = ''; this.persist(); }
+      }
       this.slowmoUntil = performance.now() + 300; // 慢动作 0.3s
-      this.banner(`${this.t.killBanner} ${victim.name}`);
-      this.audio.kill();
+      this.banner(revenge ? this.t.revenge(victim.name, 100) + (this.chain >= 2 ? ` · 🔥×${this.chain}` : '')
+        : this.chain >= 2 ? this.t.chain(this.chain, chainBonus)
+        : `${this.t.killBanner} ${victim.name}`);
+      if (this.chain >= 2) this.audio.chain(this.chain); else this.audio.kill();
+      if (revenge) this.audio.unlock();
       this.scene.cameras.main.shake(200, 0.007);
       if (!this.simMode) {
         this.waves.push({ x: victim.x, y: victim.y, r: 1.5, color: victim.color, alpha: 0.8 });
         this.burst(killer.x, killer.y, killer.color, 50, 1);
         this.floatText(victim.x, victim.y - 2.5, `✂️ ×${this.kills}`, '#f0abfc');
+        if (chainBonus) this.floatText(victim.x, victim.y - 5, `+🪙${chainBonus}`, '#ffd75d');
       }
-      this.track('kill', { victim: victim.name, kills: this.kills, pct: +(this.pct(0) * 100).toFixed(1) });
+      this.track('kill', { victim: victim.name, kills: this.kills, pct: +(this.pct(0) * 100).toFixed(1), chain: this.chain, revenge });
+      this.checkPctTick();
       this.checkMilestone();
       this.checkDominance(); this.checkMission(); this.checkDraft();
     } else if (killer && !this.simMode) {
@@ -747,14 +1009,24 @@ class Game {
   botThink(e: Ent) {
     const player = this.ents[0];
     const noHuntPlayer = this.firstRun && this.time < 60;
+    // 中局行为切换（只对机器人）：落后更激进（圈更大/猎更远/更不怕），领先更保守（圈更小/早回家）
+    if (e.id !== 0) {
+      const myPct = this.pct(e.id), pPct = this.pct(0), rank = this.rankOf(e.id);
+      e.mood = this.time < 60 ? 0
+        : (rank >= 6 || myPct < pPct * 0.45) ? 1
+        : (rank === 1 && myPct > pPct + 0.03) ? -1 : 0;
+      e.effLoop = e.pLoop * (e.mood > 0 ? 1.28 : e.mood < 0 ? 0.78 : 1);
+      e.effHunt = e.pHunt * (e.mood > 0 ? 1.35 : e.mood < 0 ? 0.7 : 1);
+      e.effSafe = e.pSafe * (e.mood > 0 ? 0.75 : e.mood < 0 ? 1.3 : 1);
+    }
     // 威胁：敌头靠近我的尾迹 → 回家
     if (e.trail.length > 6) {
       for (const o of this.ents) {
         if (o.id === e.id || !o.alive) continue;
         if (o.id === 0 && noHuntPlayer) continue;
         const d = Math.hypot(o.x - e.x, o.y - e.y);
-        if (d < 17 && e.phase !== 'home') { e.phase = 'home'; e.wp = []; }
-        if (d < 26 && e.trail.length > 10 && e.phase !== 'home') {
+        if (d < 17 * e.effSafe && e.phase !== 'home') { e.phase = 'home'; e.wp = []; }
+        if (d < 26 * e.effSafe && e.trail.length > 10 && e.phase !== 'home') {
           const mid = e.trail[Math.floor(e.trail.length / 2)];
           const toTrail = Math.atan2(((mid / N) | 0) - o.y, (mid % N) - o.x);
           if (Math.abs(angDiff(o.angle, toTrail)) < 0.7) { e.phase = 'home'; e.wp = []; }
@@ -777,8 +1049,9 @@ class Game {
     }
     // 猎手 / 主宰围攻：追最近敌尾迹
     const aggressive = e.kind === 'hunter' || (this.dominanceOn && this.time > 60) || (e.id === 0 && this.simExpert);
-    if (aggressive && e.trail.length < (e.id === 0 && this.simExpert ? 16 : 26)) {
-      let bestC = -1, bestD = e.id === 0 && this.simExpert ? 24 : this.dominanceOn ? 36 : 15;
+    if (aggressive && e.trail.length < (e.id === 0 && this.simExpert ? 16 : Math.round(26 * e.effHunt))) {
+      let bestC = -1, bestD = e.id === 0 && this.simExpert ? 24
+        : this.dominanceOn ? 36 * Math.min(e.effHunt, 1.15) : 15 * e.effHunt;
       for (const o of this.ents) {
         if (o.id === e.id || !o.alive || o.trail.length < (e.id === 0 ? 4 : 8)) continue;
         if (o.id === 0 && noHuntPlayer) continue;
@@ -794,9 +1067,10 @@ class Game {
     if (e.phase === 'hunt') { e.phase = e.trail.length ? 'home' : 'out'; }
     if (e.trail.length === 0 && e.phase !== 'loop') {
       // 出门圈地：选方向+距离，按类型贪心程度
-      const dist = e.id === 0 && this.simExpert ? 18 + this.rng() * 14
+      const dist = (e.id === 0 && this.simExpert ? 18 + this.rng() * 14
         : e.id === 0 && this.simSerious ? 13 + this.rng() * 8
-        : e.kind === 'greedy' ? 10 + this.rng() * 8 : e.kind === 'safe' ? 6 + this.rng() * 5 : 8 + this.rng() * 6;
+        : e.kind === 'greedy' ? 10 + this.rng() * 8 : e.kind === 'safe' ? 6 + this.rng() * 5 : 8 + this.rng() * 6)
+        * (e.id === 0 ? 1 : e.kind === 'safe' ? e.effSafe : e.effLoop);
       let ang = this.rng() * Math.PI * 2;
       // 朝地图中心偏置，避免贴边
       const toC = Math.atan2(90 - e.y, 90 - e.x);
@@ -812,7 +1086,7 @@ class Game {
       e.phase = 'loop';
     }
     if (e.phase === 'loop') {
-      const cap = e.id === 0 && this.simExpert ? 130 : e.id === 0 && this.simSerious ? 80 : e.kind === 'greedy' ? 55 : e.kind === 'safe' ? 32 : 45;
+      const cap = (e.id === 0 && this.simExpert ? 130 : e.id === 0 && this.simSerious ? 80 : e.kind === 'greedy' ? 55 : e.kind === 'safe' ? 32 : 45) * (e.id === 0 ? 1 : e.kind === 'safe' ? e.effSafe : e.effLoop);
       if (e.trail.length > cap) { e.phase = 'home'; e.wp = []; return; }
       while (e.wp.length && Math.hypot(e.wp[0].x - e.x, e.wp[0].y - e.y) < 3.2) e.wp.shift();
       if (!e.wp.length) { e.phase = 'home'; return; }
@@ -829,6 +1103,7 @@ class Game {
     if (e.id === 0) {
       speed *= this.mods().speed;
       if (this.dominanceOn) speed *= 1.15;
+      if (this.archOn('wind') && e.trail.length > 0) speed *= 1.20; // 疾风尾迹：尾迹加速带 +20%
     }
     if (e.scripted) speed = 3.2;
     const steps = Math.max(1, Math.ceil(speed * dt / 0.4));
@@ -883,6 +1158,10 @@ class Game {
   updateSim(dt: number) {
     if (this.state !== 'playing') return;
     this.time += dt;
+    if (this.shieldUsed && this.shieldRechargeAt > 0 && this.time >= this.shieldRechargeAt) {
+      this.shieldUsed = false; this.shieldRechargeAt = 0;
+      if (!this.simMode) { this.toast('🛡️'); this.audio.unlock(); }
+    }
     // 首局 28 秒：慢速机器人路过玩家领地边，引导切尾
     if (this.firstRun && !this.scriptSpawned && this.time >= 28) {
       this.scriptSpawned = true;
@@ -940,6 +1219,22 @@ class Game {
       this.stepEnt(e, dt);
       if (this.state !== 'playing') return;
     }
+    // 险逃布防：敌头逼近玩家尾迹（≤8 格、尾迹≥10）记一笔，安全回家时发奖
+    if (!this.simMode && this.time - this.dangerCheckAt >= 0.25) {
+      this.dangerCheckAt = this.time;
+      const pl = this.ents[0];
+      if (pl?.alive && pl.trail.length >= 10 && this.time >= this.escapeCdUntil) {
+        let best = 999;
+        for (const o of this.ents) {
+          if (o.id === 0 || !o.alive) continue;
+          for (let i = 0; i < pl.trail.length; i += 2) {
+            const c = pl.trail[i];
+            best = Math.min(best, Math.hypot((c % N) - o.x, ((c / N) | 0) - o.y));
+          }
+        }
+        if (best <= 8) this.dangerArmedAt = this.time;
+      }
+    }
     if (this.pct(0) >= WIN_PCT) { this.settle('win'); return; }
     this.checkMission();
     if (this.state === 'playing' && this.time >= TIME_LIMIT) this.settle('time');
@@ -958,6 +1253,14 @@ class Game {
     coins = Math.round(coins * this.mods().coins);
     if (this.missionDone) coins *= 2;
     if (reason === 'win') coins += 300;
+    coins += this.runBonus; // 连杀/险逃/复仇奖励金币
+    this.weeklyRewardGot = 0;
+    if (!forfeit && this.mode === 'weekly' && (this.missionDone || reason === 'win')
+        && this.save.weeklyDoneWeek !== this.weeklyKey()) {
+      this.save.weeklyDoneWeek = this.weeklyKey();
+      this.weeklyRewardGot = 300; coins += 300; // 周挑战完成发金币（每周一次）
+      this.track('weekly_complete', { week: this.weeklyKey(), mission: this.mission });
+    }
     if (forfeit) coins = 0;
     this.settledCoins = coins; this.doubled = false;
     const pct100 = p * 100;
@@ -979,6 +1282,11 @@ class Game {
         this.save.lastDailyDate = today;
         this.save.maxStreak = Math.max(this.save.maxStreak, this.save.dailyStreak);
       }
+      if (this.mode === 'weekly') {
+        const key = this.weeklyKey();
+        if (this.save.weeklyWeek !== key) { this.save.weeklyWeek = key; this.save.weeklyBest = 0; }
+        this.save.weeklyBest = Math.max(this.save.weeklyBest, Math.round(pct100 * 10) / 10);
+      }
       this.save.firstDone = true;
       this.save.maxKills = Math.max(this.save.maxKills, this.kills);
     }
@@ -988,12 +1296,12 @@ class Game {
       maxLoop: +(this.maxLoop * 100).toFixed(1), mission: this.mission, missionDone: this.missionDone, mode: this.mode, coins, forfeit });
     if (!this.simMode) { this.syncHud(); this.showSettle(reason, isBest); }
   }
-  syncHud() { this.hudAt = 0; this.updateHud(performance.now()); }
+  syncHud() { this.hudAt = 0; this.boardAt = 0; this.minimapAt = 0; this.updateHud(performance.now()); }
 
   // ----- 特效（分级：小圈克制、大圈/切尾炸）-----
   burst(x: number, y: number, color: number, count: number, tier: number) {
     if (this.simMode) return;
-    for (let i = 0; i < count && this.particles.length < 650; i++) {
+    for (let i = 0; i < count && this.particles.length < 420; i++) {
       const a = Math.random() * Math.PI * 2, sp = (2 + Math.random() * (5 + tier * 5));
       // 分级：小圈圆点 / 中圈混菱形碎片 / 大圈碎片+金白火花
       const shape = tier >= 1 && Math.random() < 0.35 + tier * 0.15 ? 1 : 0;
@@ -1026,70 +1334,134 @@ class Game {
   }
 
   // ----- 渲染 -----
-  refreshTerritoryTexture() {
-    const ctx = this.texCanvas.getContext('2d')!;
-    if (!this.texImage) this.texImage = ctx.createImageData(N, N);
-    const img = this.texImage;
-    const rgb = (hex: number) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
-    const palette = this.ents.map(e => rgb(e.color));
-    // 对局美术（2026-12-25 盲判短板修复）：领地高饱和不透填充+发光边缘，空地半透亮靛透出竞技场底，
-    // void 边缘霓虹描边读出地图形状；每位主人一种纹样，机器人领地一眼可辨（确定性哈希，纯表现）
+  // 地面烘焙（只跑一次）：arena 墨浪底图采样进 720² 子像素表——空地=深靛渐变+墨浪低透明垫底
+  // +星点/墨点，领地=主人色×墨迹明暗纹样（同色板同质感，与标题一致）；不叠全屏图层，零额外帧成本。
+  buildGround(arena?: CanvasImageSource | null) {
+    const cv = document.createElement('canvas'); cv.width = TEX; cv.height = TEX;
+    const c2 = cv.getContext('2d')!;
+    let src: Uint8ClampedArray | null = null;
+    if (arena) {
+      try { c2.drawImage(arena, 0, 0, TEX, TEX); src = c2.getImageData(0, 0, TEX, TEX).data; }
+      catch { src = null; } // 采样失败走程序化墨浪，不许黑屏
+    }
+    const empty = new Uint8ClampedArray(TEX * TEX * 3);
+    const voidG = new Uint8ClampedArray(TEX * TEX * 3);
+    const pat: Uint8Array[] = [0, 1, 2, 3].map(() => new Uint8Array(TEX * TEX));
     const hash = (x: number, y: number) => { let h = (x * 73856093) ^ (y * 19349663); h = Math.imul(h ^ (h >> 13), 1274126177); return ((h ^ (h >> 16)) >>> 0) / 4294967296; };
-    const sat = palette.map(([r, g, b]) => { // 提饱和：离灰轴推远 1.45 倍
+    for (let y = 0; y < TEX; y++) for (let x = 0; x < TEX; x++) {
+      const i = y * TEX + x, p3 = i * 3;
+      let ar: number, ag: number, ab: number;
+      if (src) { const p4 = i * 4; ar = src[p4]; ag = src[p4 + 1]; ab = src[p4 + 2]; }
+      else { // 程序化墨浪兜底：青/品红双波
+        const w1 = 0.5 + 0.5 * Math.sin(x * 0.012 + Math.sin(y * 0.009) * 2.4);
+        const w2 = 0.5 + 0.5 * Math.sin((x - y) * 0.008 + 1.7);
+        ar = 30 + w2 * 90; ag = 50 + w1 * 110; ab = 110 + w1 * 90;
+      }
+      const lum = (ar * 0.3 + ag * 0.59 + ab * 0.11) / 255;
+      const blotch = Math.sin(x * 0.021 + y * 0.013) * Math.cos(y * 0.017 - x * 0.009);
+      const shade = clamp(0.84 + 0.34 * lum + blotch * 0.04, 0.76, 1.14); // 降对比：纹样退后，墨浪透出
+      // 四种墨迹纹样（按主人 id%4）：斜纹/反斜纹/墨点阵/波纹，幅度 ±8% 看得见不抢色
+      const pf = [ // 纹样幅度 ±8%→±3%：只留质感，不盖墨浪
+        (((x + y) >> 3) & 1) ? 1.015 : 0.985,
+        (((x - y) >> 3) & 1) ? 1.015 : 0.985,
+        (x % 13 < 3 && y % 13 < 3) ? 0.97 : 1.008,
+        Math.sin(x * 0.16 + Math.sin(y * 0.05) * 1.6) > 0.45 ? 1.02 : 0.99,
+      ];
+      for (let t = 0; t < 4; t++) pat[t][i] = Math.round(clamp(shade * pf[t], 0.5, 1.45) * 160);
+      // 空地：深靛径向渐变（中心亮、边缘沉）+ arena 墨浪约三成透出 + 星点/墨点
+      const d = Math.hypot(x - TEX / 2, y - TEX / 2) / (TEX / 2);
+      const glow = Math.max(0, 1 - d) * 16;
+      let r = 12 + glow + ar * 0.30, g = 20 + glow + ag * 0.32, b = 58 + glow * 1.6 + ab * 0.40;
+      const h = hash(x, y);
+      if (h > 0.9986) { r += 130; g += 165; b += 185; }        // 星点
+      else if (h < 0.0012) { r *= 0.62; g *= 0.62; b *= 0.72; } // 墨点（稀疏，别成脏噪）
+      empty[p3] = r; empty[p3 + 1] = g; empty[p3 + 2] = b;
+      let vr = 6 + ar * 0.13, vg = 8 + ag * 0.14, vb = 30 + ab * 0.20;
+      if (h > 0.9962) { vr += 90; vg += 110; vb += 140; }
+      voidG[p3] = vr; voidG[p3 + 1] = vg; voidG[p3 + 2] = vb;
+    }
+    this.groundEmpty = empty; this.groundVoid = voidG; this.shadePat = pat;
+  }
+  refreshTerritoryTexture() {
+    if (!this.groundEmpty) this.buildGround(null);
+    const ctx = this.texCanvas.getContext('2d')!;
+    if (!this.texImage) this.texImage = ctx.createImageData(TEX, TEX);
+    const img = this.texImage, data = img.data;
+    const empty = this.groundEmpty!, voidG = this.groundVoid!;
+    const sat = this.ents.map(e => { // 提饱和 1.3×，与标题霓虹同色板
+      const r = (e.color >> 16) & 255, g = (e.color >> 8) & 255, b = e.color & 255;
       const m = (r + g + b) / 3;
       return [m + (r - m) * 1.3, m + (g - m) * 1.3, m + (b - m) * 1.3];
     });
     const paint = (c: number) => {
-      const o = this.owner[c], p = c * 4, x = c % N, y = (c / N) | 0, h = hash(x, y);
-      if (o === -2) {
-        const rim = (x > 0 && this.owner[c - 1] !== -2) || (x < N - 1 && this.owner[c + 1] !== -2) ||
-          (y > 0 && this.owner[c - N] !== -2) || (y < N - 1 && this.owner[c + N] !== -2);
-        if (rim) { img.data[p] = 168; img.data[p + 1] = 62; img.data[p + 2] = 196; img.data[p + 3] = 255; }
-        else {
-          const star = h > 0.985 ? 90 : h > 0.94 ? 34 : 0;
-          img.data[p] = 18 + star * 0.6; img.data[p + 1] = 12 + star * 0.8; img.data[p + 2] = 44 + star; img.data[p + 3] = 242;
+      const o = this.owner[c], cx = c % N, cy = (c / N) | 0;
+      const lo = cx > 0 ? this.owner[c - 1] : -2, ro = cx < N - 1 ? this.owner[c + 1] : -2;
+      const uo = cy > 0 ? this.owner[c - N] : -2, do_ = cy < N - 1 ? this.owner[c + N] : -2;
+      const base = o >= 0 ? sat[o] : null;
+      const pat = o >= 0 ? this.shadePat[o & 3] : null;
+      for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+        const px = cx * SS + sx, py = cy * SS + sy, i = py * TEX + px, p = i * 4, p3 = i * 3;
+        // 本子像素贴着哪条异主边界（高光描边/光边/void  rim 都靠它，1 子像素宽=清晰不糊）
+        const edgeL = sx === 0 && lo !== o, edgeR = sx === SS - 1 && ro !== o;
+        const edgeU = sy === 0 && uo !== o, edgeD = sy === SS - 1 && do_ !== o;
+        if (o >= 0 && base && pat) {
+          const f = pat[i] / 160;
+          // 领地色混 30% 地面墨浪：纹样降透明，底图波纹透出来（主人色仍一眼可辨）
+          let r = base[0] * f * 0.70 + empty[p3] * 0.30;
+          let g = base[1] * f * 0.70 + empty[p3 + 1] * 0.30;
+          let b = base[2] * f * 0.70 + empty[p3 + 2] * 0.30;
+          if (edgeL || edgeR || edgeU || edgeD) {
+            // 1px 柔边：贴边子像素向地面色化开（拐角化得更多，抹掉像素阶梯的直角），再叠一层薄高光
+            const corner = (edgeL || edgeR) && (edgeU || edgeD);
+            const soft = corner ? 0.52 : 0.26;
+            r = r * (1 - soft) + empty[p3] * soft;
+            g = g * (1 - soft) + empty[p3 + 1] * soft;
+            b = b * (1 - soft) + empty[p3 + 2] * soft;
+            const w = o === 0 ? 0.30 : 0.20;
+            r += (255 - r) * w; g += (255 - g) * w; b += (255 - b) * w;
+          } else if ((sx === 1 && lo !== o) || (sx === SS - 2 && ro !== o) ||
+                     (sy === 1 && uo !== o) || (sy === SS - 2 && do_ !== o)) {
+            r += (255 - r) * 0.10; g += (255 - g) * 0.10; b += (255 - b) * 0.10; // 内圈柔光
+          }
+          data[p] = r; data[p + 1] = g; data[p + 2] = b;
+        } else if (o === -1) {
+          let r = empty[p3], g = empty[p3 + 1], b = empty[p3 + 2];
+          // 领地外两级柔边（贴边子像素 0.34 + 次子像素 0.14）：1px 级梯度抹掉像素阶梯，不糊整图
+          const nb = edgeL && lo >= 0 ? lo : edgeR && ro >= 0 ? ro : edgeU && uo >= 0 ? uo : edgeD && do_ >= 0 ? do_ : -1;
+          const nb2 = nb < 0 ? (sx === 1 && lo >= 0 ? lo : sx === SS - 2 && ro >= 0 ? ro
+            : sy === 1 && uo >= 0 ? uo : sy === SS - 2 && do_ >= 0 ? do_ : -1) : -1;
+          const glowId = nb >= 0 ? nb : nb2, w = nb >= 0 ? 0.34 : 0.14;
+          if (glowId >= 0 && sat[glowId]) {
+            const [hr, hg, hb] = sat[glowId];
+            r = r * (1 - w) + hr * w; g = g * (1 - w) + hg * w; b = b * (1 - w) + hb * w;
+          }
+          data[p] = r; data[p + 1] = g; data[p + 2] = b;
+        } else { // void：深空星点 + 贴可玩区一侧品红 rim 读地图形状
+          let r = voidG[p3], g = voidG[p3 + 1], b = voidG[p3 + 2];
+          if ((edgeL && lo !== -2) || (edgeR && ro !== -2) || (edgeU && uo !== -2) || (edgeD && do_ !== -2)) {
+            r = r * 0.2 + 205 * 0.8; g = g * 0.2 + 92 * 0.8; b = b * 0.2 + 245 * 0.8;
+          }
+          data[p] = r; data[p + 1] = g; data[p + 2] = b;
         }
-      } else if (o === -1) {
-        // 大块明暗斑（低频正弦）打破均匀暗场，alpha 低让竞技场墨浪透出来
-        const patch = Math.sin(x * 0.09) + Math.cos(y * 0.075) + Math.sin((x + y) * 0.04);
-        const dot = x % 5 === 0 && y % 5 === 0 ? 26 : 0, n = h * 9;
-        img.data[p] = 34 + patch * 7 + n + dot * 0.5;
-        img.data[p + 1] = 52 + patch * 9 + n + dot * 0.8;
-        img.data[p + 2] = 118 + patch * 16 + n * 1.6 + dot;
-        img.data[p + 3] = 86;
-      } else {
-        const [r, g, b] = sat[o] || [255, 255, 255];
-        let f = (x + y) % 2 === 0 ? 0.9 : 0.93;
-        // 每人一种纹样：斜纹/反斜纹/墨点/十字，近色领地也分得开
-        const pat = o % 4;
-        if (pat === 0 && (x - y) % 6 === 0) f += 0.14;
-        else if (pat === 1 && (x + y) % 6 === 0) f += 0.14;
-        else if (pat === 2 && x % 4 === 0 && y % 4 === 0) f += 0.22;
-        else if (pat === 3 && (x % 6 === 0 || y % 6 === 0)) f += 0.1;
-        if (h > 0.93) f += 0.2; else if (h < 0.06) f -= 0.1;
-        const nb = [x > 0 ? this.owner[c - 1] : -2, x < N - 1 ? this.owner[c + 1] : -2,
-          y > 0 ? this.owner[c - N] : -2, y < N - 1 ? this.owner[c + N] : -2];
-        const edge = nb.some(v => v !== o);
-        if (edge) { // 发光边缘：向白混 55%（玩家 70% 更亮），一眼读出边界
-          const w = o === 0 ? 0.45 : 0.32;
-          img.data[p] = r + (255 - r) * w; img.data[p + 1] = g + (255 - g) * w; img.data[p + 2] = b + (255 - b) * w;
-        } else {
-          // 内圈高光：邻格是边缘格时提亮，形成双层光晕
-          const nearEdge = nb.some((v, i) => {
-            const nc = [c - 1, c + 1, c - N, c + N][i];
-            return v === o && ((nc % N > 0 && this.owner[nc - 1] !== o) || (nc % N < N - 1 && this.owner[nc + 1] !== o) ||
-              (nc >= N && this.owner[nc - N] !== o) || (nc < N * (N - 1) && this.owner[nc + N] !== o));
-          });
-          if (nearEdge) f += 0.1;
-          img.data[p] = r * f; img.data[p + 1] = g * f; img.data[p + 2] = b * f;
-        }
-        img.data[p + 3] = 255;
+        data[p + 3] = 255;
       }
     };
-    if (this.fullDirty || this.dirtyCells.size > 9000) { for (let c = 0; c < N * N; c++) paint(c); this.fullDirty = false; }
-    else for (const c of this.dirtyCells) paint(c);
+    if (this.fullDirty || this.dirtyCells.size > 9000) {
+      for (let c = 0; c < N * N; c++) paint(c);
+      this.fullDirty = false;
+      ctx.putImageData(img, 0, 0);
+    } else if (this.dirtyCells.size) {
+      let minX = N, minY = N, maxX = -1, maxY = -1;
+      for (const c of this.dirtyCells) {
+        paint(c);
+        const cx = c % N, cy = (c / N) | 0;
+        if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+      }
+      // 脏区局部上传（原整图 putImageData+整图拷贝每脏帧都跑）
+      ctx.putImageData(img, 0, 0, minX * SS, minY * SS, (maxX - minX + 1) * SS, (maxY - minY + 1) * SS);
+    }
     this.dirtyCells.clear();
-    ctx.putImageData(img, 0, 0);
     if (this.onTexRefresh) this.onTexRefresh();
     this.dirtyTex = false;
   }
@@ -1098,17 +1470,30 @@ class Game {
     // 尾迹发光
     for (const e of this.ents) {
       if (!e.alive || e.trail.length === 0) continue;
-      const pts = e.trail.map(c => ({ x: ((c % N) + 0.5) * CELL, y: (((c / N) | 0) + 0.5) * CELL }));
+      // 尾迹折线共线合并：只留拐点，描边段数降六成、画面不变
+      const pts: { x: number; y: number }[] = [];
+      let pdx = 99, pdy = 99;
+      for (let i = 0; i < e.trail.length; i++) {
+        const c = e.trail[i], cx = c % N, cy = (c / N) | 0;
+        if (i > 0) {
+          const pc = e.trail[i - 1], dx = cx - (pc % N), dy = cy - ((pc / N) | 0);
+          if (dx === pdx && dy === pdy && i < e.trail.length - 1) continue;
+          pdx = dx; pdy = dy;
+        }
+        pts.push({ x: (cx + 0.5) * CELL, y: (cy + 0.5) * CELL });
+      }
       pts.push({ x: e.x * CELL, y: e.y * CELL });
-      // 粗霓虹带：外光晕+彩带+白芯，拐点填圆抹平阶梯折线感
-      const glowW = e.id === 0 && this.dominanceOn ? 38 : 30;
-      for (const [w, a, col] of [[glowW, 0.16, e.color], [20, 0.5, e.color], [13, 1, e.color]] as const) {
+      // 粗霓虹带：光晕+彩带+白芯（第三打磨轮减一遍描边：Graphics 每遍全长粗描边是帧率主犯之一）
+      const glowW = e.id === 0 && this.dominanceOn ? 36 : 27;
+      const passes = e.id === 0 ? [[glowW, 0.18, e.color], [14, 1, e.color]] as const
+        : [[22, 0.35, e.color], [13, 1, e.color]] as const;
+      for (const [w, a, col] of passes) {
         g.lineStyle(w, col, a); g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
         for (const pt of pts) g.lineTo(pt.x, pt.y);
         g.strokePath();
       }
       g.fillStyle(e.color, 1);
-      for (const pt of pts) g.fillCircle(pt.x, pt.y, 6.5);
+      for (const pt of pts) g.fillCircle(pt.x, pt.y, 6.5); // 只在拐点填圆
       g.lineStyle(4, 0xffffff, 0.9); g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
       for (const pt of pts) g.lineTo(pt.x, pt.y);
       g.strokePath();
@@ -1127,9 +1512,21 @@ class Game {
       if (!e.alive) { if (nt) nt.setVisible(false); if (hs) hs.setVisible(false); continue; }
       const x = e.x * CELL, y = e.y * CELL;
       const blink = this.time < e.invulnUntil && Math.floor(this.time * 8) % 2 === 0;
+      // 主宰/连锁状态玩家光环强化：金色脉冲双环；宿敌红环标记
+      const chainOn = e.id === 0 && this.chain >= 2 && this.time - this.lastKillAt <= 30;
+      if (e.id === 0 && (this.dominanceOn || chainOn)) {
+        const pulse = 1 + Math.sin(performance.now() / 170) * 0.13;
+        g.lineStyle(5, 0xffd75d, 0.85); g.strokeCircle(x, y, 50 * pulse);
+        g.lineStyle(3, chainOn ? 0xf0abfc : 0xffffff, 0.6); g.strokeCircle(x, y, 60 * pulse);
+        g.fillStyle(0xffd75d, 0.12); g.fillCircle(x, y, 52 * pulse);
+      }
+      if (e.id > 0 && this.rivalAtStart && e.name === this.rivalAtStart) {
+        const pulse = 1 + Math.sin(performance.now() / 200) * 0.12;
+        g.lineStyle(5, 0xff2d55, 0.9); g.strokeCircle(x, y, 50 * pulse);
+      }
       g.fillStyle(e.color, blink ? 0.3 : 0.4); g.fillCircle(x, y, 38);
-      g.lineStyle(4, e.color, blink ? 0.4 : 1); g.strokeCircle(x, y, 36);
-      g.lineStyle(2, 0xffffff, blink ? 0.3 : 0.75); g.strokeCircle(x, y, 40);
+      g.lineStyle(4, e.color, blink ? 0.4 : 1); g.strokeCircle(x, y, 37);
+      if (e.id === 0) { g.lineStyle(2, 0xffffff, blink ? 0.3 : 0.8); g.strokeCircle(x, y, 41); }
       if (hs) {
         const want = e.id === 0 ? `skin-${this.save.skin}` : `skin-${BOT_TOTEM[e.id - 1]}`;
         if (hs.texture.key !== want && this.scene.textures.exists(want)) hs.setTexture(want);
@@ -1137,12 +1534,21 @@ class Game {
         hs.setVisible(true).setPosition(x, y - 2).setDisplaySize(68 * bob, 68 * bob)
           .setAlpha(blink ? 0.45 : 1).setRotation(Math.sin(performance.now() / 300 + e.id) * 0.06);
       }
-      if (nt) { nt.setVisible(true); nt.setPosition(x, y - 52); const nm = e.id === 0 ? this.t.you : e.name; if (nt.text !== nm) nt.setText(nm);
-        const hex = '#' + e.color.toString(16).padStart(6, '0'); if (nt.style.color !== hex) nt.setColor(hex); }
+      if (nt) { nt.setVisible(true); nt.setPosition(x, y - 54);
+        // 机器人性格可见：名字牌带贪/猎/稳标签，中局激进/保守状态后缀+变色（橙=激进追赶，冰蓝=保守守成）
+        const isRival = e.id > 0 && !!this.rivalAtStart && e.name === this.rivalAtStart;
+        const moodTx = e.id > 0 && e.mood > 0 ? ' ' + this.t.moodTag.agg
+          : e.id > 0 && e.mood < 0 ? ' ' + this.t.moodTag.calm : '';
+        const nm = e.id === 0 ? this.t.you
+          : `${isRival ? this.t.rivalTag + ' ' : ''}${this.t.botTag[e.kind as BotKind]} ${e.name}${moodTx}`;
+        if (nt.text !== nm) nt.setText(nm);
+        const hex = isRival ? '#ff5d8f' : e.mood > 0 ? '#ffb020' : e.mood < 0 ? '#7dd3fc'
+          : '#' + e.color.toString(16).padStart(6, '0');
+        if (nt.style.color !== hex) nt.setColor(hex); }
       // 移动粒子拖尾：出领地（拉尾迹）更密，主宰/加速金色火花
       const exposed = e.trail.length > 0;
-      const rate = exposed ? 0.85 : 0.4;
-      if (Math.random() < rate && this.particles.length < 650)
+      const rate = exposed ? 0.5 : 0.22;
+      if (Math.random() < rate && this.particles.length < 380)
         this.particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2,
           life: 0, max: exposed ? 0.6 : 0.45,
           color: e.id === 0 && (this.dominanceOn || this.time < this.boostUntil) && Math.random() < 0.4 ? 0xffd75d : e.color,
@@ -1150,7 +1556,7 @@ class Game {
     }
     // 环境浮尘：镜头附近缓慢漂移的墨点，画面不空（纯表现，上限克制）
     const nowMs = performance.now();
-    if (nowMs - this.ambientAt > 90 && this.particles.length < 560 && this.ents[0]) {
+    if (nowMs - this.ambientAt > 280 && this.particles.length < 300 && this.ents[0]) {
       this.ambientAt = nowMs;
       const c = this.ents[0];
       this.particles.push({ x: c.x + (Math.random() - 0.5) * 44, y: c.y + (Math.random() - 0.5) * 36,
@@ -1174,7 +1580,7 @@ class Game {
           { x: px - Math.cos(a) * s * 1.5, y: py - Math.sin(a) * s * 1.5 },
           { x: px - Math.cos(a + 1.57) * s * 0.7, y: py - Math.sin(a + 1.57) * s * 0.7 },
         ], true);
-      } else g.fillCircle(px, py, s);
+      } else g.fillRect(px - s, py - s, s * 2, s * 2); // 方点比圆便宜，火花感不变
     }
     // 首局箭头引导
     const p = this.ents[0];
@@ -1197,30 +1603,55 @@ class Game {
   }
 
   updateHud(now: number) {
-    if (now - this.hudAt < 150) return;
+    if (now - this.hudAt < 250) return;
     this.hudAt = now;
     const p = this.pct(0);
-    $('pct').textContent = pctStr(p);
-    ($('pct') as HTMLElement).style.color = this.dominanceOn ? '#ffd75d' : '';
-    $('rank').textContent = `${this.t.rank(this.rankOf(0))} · ${this.t.best} ${this.save.best.toFixed(1)}%`;
-    $('timer').textContent = fmtTime(Math.max(0, TIME_LIMIT - this.time));
-    $('kills').textContent = this.t.kills(this.kills);
-    $('mission').textContent = (this.mission === 'occupy' ? this.t.missionHud.occupy(pctStr(p))
+    const setTx = (id: string, tx: string) => {
+      if (this.hudCache.get(id) !== tx) { this.hudCache.set(id, tx); $(id).textContent = tx; }
+    };
+    setTx('pct', pctStr(p));
+    // 左上只留大%+排名（最佳/任务当前值不再重复报数）；样式写入全部走缓存，DOM 重绘是帧率主犯
+    const pctCol = this.dominanceOn ? '#ffd75d' : '';
+    if (this.hudCache.get('pctCol') !== pctCol) { this.hudCache.set('pctCol', pctCol); ($('pct') as HTMLElement).style.color = pctCol; }
+    setTx('rank', this.t.rank(this.rankOf(0)));
+    setTx('timer', fmtTime(Math.max(0, TIME_LIMIT - this.time)));
+    setTx('kills', this.t.kills(this.kills));
+    setTx('mission', (this.mission === 'occupy' ? this.t.missionHud.occupy(pctStr(p))
       : this.mission === 'kill' ? this.t.missionHud.kill(this.kills)
       : this.t.missionHud.survive(fmtTime(Math.min(180, this.time))))
       + (this.time < this.boostUntil ? ` · ${this.t.boostKinds[this.boostKind]} ${Math.ceil(this.boostUntil - this.time)}s` : '')
-      + ((this.buffs.shield || 0) > 0 && !this.shieldUsed ? ' · 🛡️' : '');
-    $('coins-hud').textContent = `🪙 ${this.save.coins}`;
-    // 称号进度常驻：本局占领实时逼近下一称号（以本局%与历史最佳取高）
+      + ((this.buffs.shield || 0) > 0 && !this.shieldUsed ? ' · 🛡️' : ''));
+    setTx('coins-hud', `🪙 ${this.save.coins}`);
+    // HUD 合并一条进度（原任务/称号/幽灵三条重复）：任务文案为主，同一轨道上
+    // 金刻度=任务线、绿刻度=下一称号、紫刻度=最佳幽灵线，填充=本局占领%
     {
-      const ti = this.titleIdx(), el = $('title-progress');
-      if (ti >= 7) el.innerHTML = this.t.titleHudMax(this.t.titleNames[ti]);
-      else {
-        const need = TITLE_BEST[ti + 1], cur = Math.max(p * 100, this.save.best);
-        const frac = clamp((cur - TITLE_BEST[ti]) / (need - TITLE_BEST[ti]), 0, 1);
-        el.innerHTML = `${this.t.titleHud(this.t.titleNames[ti], this.t.titleNames[ti + 1], cur.toFixed(1), need)}` +
-          `<span class="bar"><i style="width:${Math.round(frac * 100)}%"></i></span>`;
-      }
+      const ti = this.titleIdx();
+      const titleNeed = ti < 7 ? TITLE_BEST[ti + 1] : 0;
+      const scale = Math.max(15, titleNeed, this.save.best, p * 100);
+      const fillW = `${Math.round(clamp(p * 100 / scale * 100, 0, 100))}%`;
+      if (this.hudCache.get('fillW') !== fillW) { this.hudCache.set('fillW', fillW); ($('hud-fill') as HTMLElement).style.width = fillW; }
+      const tick = (id: string, v: number, show: boolean) => {
+        const key = show ? `${Math.round(clamp(v / scale * 100, 0, 100))}%` : 'hide';
+        if (this.hudCache.get(id) === key) return;
+        this.hudCache.set(id, key);
+        const el = $(id) as HTMLElement;
+        el.style.display = show ? 'block' : 'none';
+        if (show) el.style.left = key;
+      };
+      tick('tick-mission', 15, this.mission === 'occupy');
+      tick('tick-title', titleNeed, ti < 7);
+      tick('tick-ghost', this.save.best, this.save.best > 0);
+      const titleTx = ti >= 7 ? this.t.titleHudMax(this.t.titleNames[ti])
+        : this.t.titleHud(this.t.titleNames[ti], this.t.titleNames[ti + 1],
+            Math.max(p * 100, this.save.best).toFixed(1), titleNeed);
+      const ghostTx = this.save.best <= 0 ? ''
+        : p * 100 >= this.save.best ? this.t.ghostBeat((p * 100 - this.save.best).toFixed(1))
+        : this.t.ghostDiff((this.save.best - p * 100).toFixed(1));
+      const halfArch = this.archState().find(a => a.have === 1);
+      const archTx = this.archActive.length
+        ? this.t.archHud(this.archActive.map(id => this.t.archNames[ARCHETYPES.findIndex(a => a.id === id)]).join(' '))
+        : halfArch ? this.t.archHud(`${this.t.archNames[halfArch.i]} 1/2`) : ''; // 预置半个流派常驻可见
+      setTx('hud-sub', [titleTx, ghostTx, archTx].filter(Boolean).join(' · '));
     }
     // 危险预警：敌头逼近玩家尾迹时红晕渐强（纯表现，不改判定）
     {
@@ -1236,18 +1667,34 @@ class Game {
         }
         danger = clamp((16 - best) / 16, 0, 1);
       }
-      ($('danger') as HTMLElement).style.opacity = String(danger * 0.85);
+      const dg = $('danger') as HTMLElement;
+      const dOp = String(Math.round(danger * 0.85 * 20) / 20);
+      if (this.hudCache.get('danger') !== dOp) {
+        this.hudCache.set('danger', dOp);
+        dg.style.opacity = dOp;
+        dg.style.visibility = danger > 0 ? 'visible' : 'hidden'; // 无危险时整层退出合成
+      }
+      const pulse = danger > 0.35 ? '1' : '0';
+      if (this.hudCache.get('dangerPulse') !== pulse) {
+        this.hudCache.set('dangerPulse', pulse);
+        dg.classList.toggle('pulse', danger > 0.35); // 危险时边缘红 vignette 脉冲
+      }
     }
-    const sorted = [...this.ents].sort((a, b) => this.counts[b.id] - this.counts[a.id]).slice(0, 5);
-    $('board').innerHTML = sorted.map(e =>
-      `<div style="${e.id === 0 ? 'color:#fff' : 'color:#9db8d6'}"><span>${e.id === 0 ? this.t.you : e.name}</span>` +
-      `<img src="${skinArt(e.id === 0 ? this.save.skin : BOT_TOTEM[e.id - 1])}" alt="" />` +
-      `<span>${pctStr(this.pct(e.id))}</span></div>`).join('');
-    if (now - this.minimapAt > 400) {
+    // 排行榜/小地图降到 800ms 一刷（innerHTML 重建+图片层是 DOM 重绘大头）
+    if (now - this.boardAt > 800) {
+      this.boardAt = now;
+      const sorted = [...this.ents].sort((a, b) => this.counts[b.id] - this.counts[a.id]).slice(0, 5);
+      const boardHtml = sorted.map((e, i) =>
+        `<div class="${i === 0 ? 'first' : ''}" style="${e.id === 0 ? 'color:#fff' : 'color:#9db8d6'}"><span>${i === 0 ? '👑 ' : ''}${e.id === 0 ? this.t.you : `${this.t.botTag[e.kind as BotKind]} ${e.name}`}</span>` +
+        `<img src="${skinArt(e.id === 0 ? this.save.skin : BOT_TOTEM[e.id - 1])}" alt="" />` +
+        `<span>${pctStr(this.pct(e.id))}</span></div>`).join('');
+      if (boardHtml !== this.boardCache) { this.boardCache = boardHtml; $('board').innerHTML = boardHtml; }
+    }
+    if (now - this.minimapAt > 800) {
       this.minimapAt = now;
       const mm = $('minimap') as HTMLCanvasElement;
       const mctx = mm.getContext('2d')!;
-      mctx.imageSmoothingEnabled = false;
+      mctx.imageSmoothingEnabled = true;
       mctx.drawImage(this.texCanvas, 0, 0, mm.width, mm.height);
       for (const e of this.ents) if (e.alive) {
         mctx.fillStyle = '#fff';
@@ -1343,54 +1790,87 @@ class Game {
     if (retroAch.length) window.setTimeout(() => this.toast(retroAch[0]), 400);
     $('hero-bg').classList.remove('off'); $('hero-shade').classList.remove('off');
     $('hud').classList.remove('on');
-    const t = this.t, ti = this.titleIdx();
-    const ds = this.dailyState();
-    const dailyBadge = `<span class="badge ${ds.playedToday ? 'done' : ''}">${ds.playedToday ? t.dailyDoneToday : t.dailyTodo}${ds.streak > 0 ? ' · ' + t.streak(ds.streak) : ''}</span>`;
-    const missions: [Mission, string, string][] = [
-      ['occupy', 'occupy', t.missionOccupy], ['kill', 'kill', t.missionKill], ['survive', 'survive', t.missionSurvive]];
+    const t = this.t;
+    // 首屏文字预算：只许游戏名+一句副标题+主按钮+4 图标按钮（禁副文案）；
+    // 任务/追赶/加速/称号最佳宿敌/周挑战/成就/金币语言音效全移进图鉴（showHelp）
     this.panel(`
-      ${this.topBar()}
       <img class="mascot-hero" src="${ART}mascot.webp" alt="" />
       <h1>${t.title}</h1>
-      <div class="sub">${t.sub} · 🏅 ${t.titleNames[ti]} · ${t.best} ${this.save.best.toFixed(1)}%</div>
-      <div class="sub skill-line">🎨 ${t.skinNames[this.save.skin]} · ${t.skinSkills[this.save.skin]}</div>
-      <div class="cards">${missions.map(([m, ic, tx]) =>
-        `<button class="card ${this.mission === m ? 'sel' : ''}" data-mission="${m}"><span class="ic"><img src="${ART}icons/${ic}.webp" alt="" /></span><span class="tx">${tx}</span><span class="rw">${t.reward2x}</span><span class="perk">${t.missionPerks[m]}</span></button>`).join('')}
+      <div class="sub">${t.sub}</div>
+      <button class="big-btn hero-start" id="btn-start">${t.start}</button>
+      <div class="mission-row"><span class="mission-label">${t.missionPick}</span>
+        ${([['occupy', 'occupy', t.missionOccupy], ['kill', 'kill', t.missionKill], ['survive', 'survive', t.missionSurvive]] as [Mission, string, string][])
+          .map(([m, ic, tx]) => `<button class="mission-chip ${this.mission === m ? 'sel' : ''}" data-mission="${m}"><img src="${ART}icons/${ic}.webp" alt="" />${tx}</button>`).join('')}
       </div>
-      <button class="big-btn" id="btn-start">${t.start}</button>
-      ${this.save.firstDone ? `<div class="sub" style="margin:8px 0 0">${t.boostPick}</div>
-      <div class="cards boost-cards">${(['speed', 'ink', 'cut'] as BoostKind[]).map(k =>
-        `<button class="card ${this.save.boostKind === k ? 'sel' : ''}" data-boost="${k}"><span class="tx">${t.boostKinds[k]}</span></button>`).join('')}</div>
-      <button class="ghost-btn" id="btn-boost">${this.boostReady ? t.boostOn + ' · ' + t.boostKinds[this.save.boostKind] : '📤 ' + t.boost}</button>` : ''}
       <div class="title-icons">
-        <button id="btn-daily"><span class="ic"><img src="${ART}icons/daily.webp" alt="" /></span>${t.daily}${dailyBadge}</button>
+        <button id="btn-daily"><span class="ic"><img src="${ART}icons/daily.webp" alt="" /></span>${t.daily}</button>
         <button id="btn-skins"><span class="ic"><img src="${ART}icons/palette.webp" alt="" /></span>${t.skins}</button>
         <button id="btn-maps"><span class="ic"><img src="${ART}icons/map.webp" alt="" /></span>${t.maps}</button>
-        <button id="btn-ach"><span class="ic">🏆</span>${t.achBtn}<span class="badge done">${this.save.achDone.length}/12</span></button>
-      </div>${this.chaseHtml('btn-chase')}`);
-    this.bindTopBar(() => this.showTitle());
+        <button id="btn-help"><span class="ic">📖</span>${t.help}</button>
+      </div>`);
+    this.on('btn-start', () => this.beginRun('normal'));
     document.querySelectorAll('[data-mission]').forEach(el => el.addEventListener('click', () => {
       this.audio.init(); this.audio.click();
       this.mission = (el as HTMLElement).dataset.mission as Mission;
       this.showTitle();
     }));
-    this.on('btn-start', () => this.beginRun('normal'));
+    this.on('btn-daily', () => this.showDaily());
+    this.on('btn-skins', () => this.showSkins());
+    this.on('btn-maps', () => this.showMaps());
+    this.on('btn-help', () => this.showHelp());
+  }
+  showHelp() {
+    const t = this.t, ti = this.titleIdx();
+    const ds = this.dailyState();
+    const dailyBadge = `<span class="badge ${ds.playedToday ? 'done' : ''}">${ds.playedToday ? t.dailyDoneToday : t.dailyTodo}${ds.streak > 0 ? ' · ' + t.streak(ds.streak) : ''}</span>`;
+    const ws = this.weeklyState();
+    const weeklyBadge = `<span class="badge ${ws.done ? 'done' : ''}">${ws.done ? t.weeklyDone : t.weeklyTodo}</span>`;
+    const missions: [Mission, string, string][] = [
+      ['occupy', 'occupy', t.missionOccupy], ['kill', 'kill', t.missionKill], ['survive', 'survive', t.missionSurvive]];
+    this.panel(`${this.topBar()}<h2>${t.helpTitle}</h2>
+      <div class="sub" style="text-align:left;line-height:1.55">${t.helpBody}</div>
+      <div class="sub">🏅 ${t.titleNames[ti]}${this.save.best > 0 ? ' · ' + t.ghostBest(this.save.best.toFixed(1)) : ''}${this.save.rival ? ' · ' + t.rivalTitle(this.save.rival) : ''}</div>
+      <div class="cards missions">${missions.map(([m, ic, tx]) =>
+        `<button class="card ${this.mission === m ? 'sel' : ''}" data-mission="${m}"><span class="ic"><img src="${ART}icons/${ic}.webp" alt="" /></span><span class="tx">${tx}</span><span class="rw">${t.reward2x}</span><span class="perk">${t.missionPerks[m]}</span></button>`).join('')}
+      </div>
+      ${this.chaseHtml('btn-chase')}
+      <div class="sub skill-line">🎨 ${t.skinNames[this.save.skin]} · ${t.skinSkills[this.save.skin]}</div>
+      ${this.save.firstDone ? `<div class="sub" style="margin:2px 0 0">${t.boostPick}</div>
+      <div class="cards boost-cards">${(['speed', 'ink', 'cut'] as BoostKind[]).map(k =>
+        `<button class="card ${this.save.boostKind === k ? 'sel' : ''}" data-boost="${k}"><span class="tx">${t.boostKinds[k]}</span></button>`).join('')}</div>
+      <button class="ghost-btn slim" id="btn-boost">${this.boostReady ? t.boostOn + ' · ' + t.boostKinds[this.save.boostKind] : '📤 ' + t.boost}</button>` : ''}
+      <div class="title-icons">
+        <button id="btn-daily"><span class="ic"><img src="${ART}icons/daily.webp" alt="" /></span>${t.daily}${dailyBadge}</button>
+        <button id="btn-weekly"><span class="ic">🏆</span>${t.weekly}${weeklyBadge}</button>
+        <button id="btn-skins"><span class="ic"><img src="${ART}icons/palette.webp" alt="" /></span>${t.skins}</button>
+        <button id="btn-maps"><span class="ic"><img src="${ART}icons/map.webp" alt="" /></span>${t.maps}</button>
+        <button id="btn-ach"><span class="ic">🎖️</span>${t.achBtn}<span class="badge done">${this.save.achDone.length}/12</span></button>
+      </div>
+      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`, 'sub');
+    this.bindTopBar(() => this.showHelp());
+    document.querySelectorAll('[data-mission]').forEach(el => el.addEventListener('click', () => {
+      this.audio.init(); this.audio.click();
+      this.mission = (el as HTMLElement).dataset.mission as Mission;
+      this.showHelp();
+    }));
     this.on('btn-boost', async () => {
       if (this.boostReady) return;
-      if (await this.shareResult()) { this.boostReady = true; this.track('share_reward', { kind: 'boost', boostKind: this.save.boostKind }); this.showTitle(); }
+      if (await this.shareResult()) { this.boostReady = true; this.track('share_reward', { kind: 'boost', boostKind: this.save.boostKind }); this.showHelp(); }
     });
     document.querySelectorAll('[data-boost]').forEach(el => el.addEventListener('click', () => {
       this.audio.init(); this.audio.click();
       this.save.boostKind = (el as HTMLElement).dataset.boost as BoostKind;
-      this.boostReady = false; this.persist(); this.showTitle();
+      this.boostReady = false; this.persist(); this.showHelp();
     }));
     this.on('btn-ach', () => this.showAch());
     this.on('btn-daily', () => this.showDaily());
+    this.on('btn-weekly', () => this.showWeekly());
     this.on('btn-skins', () => this.showSkins());
     this.on('btn-maps', () => this.showMaps());
+    this.on('btn-back', () => this.showTitle());
     this.bindChase('btn-chase');
   }
-  beginRun(mode: 'normal' | 'daily') {
+  beginRun(mode: 'normal' | 'daily' | 'weekly') {
     this.state = 'playing'; this.applyZoom?.();
     $('hero-bg').classList.add('off'); $('hero-shade').classList.add('off');
     this.closePanel();
@@ -1481,6 +1961,18 @@ class Game {
     this.on('btn-daily-start', () => this.beginRun('daily'));
     this.on('btn-back', () => this.showTitle());
   }
+  showWeekly() {
+    const t = this.t, ws = this.weeklyState();
+    const missionTx = ws.mission === 'occupy' ? t.missionOccupy : ws.mission === 'kill' ? t.missionKill : t.missionSurvive;
+    this.panel(`${this.topBar()}<h2>${t.weeklyTitle}</h2>
+      <div class="sub">${t.weeklySub(ws.key)}<br>${t.weeklyMission(missionTx, t.mapNames[ws.mapId])} · ${ws.done ? t.weeklyDone : t.weeklyTodo}</div>
+      <div class="lb-row me"><span>⭐ ${t.weeklyBest}</span><span>${ws.best > 0 ? ws.best.toFixed(1) + '%' : '—'}</span></div>
+      <button class="big-btn" id="btn-weekly-start">${t.weeklyStart}</button>
+      <button class="ghost-btn" id="btn-back">← ${t.home}</button>`, 'sub');
+    this.bindTopBar(() => this.showWeekly());
+    this.on('btn-weekly-start', () => this.beginRun('weekly'));
+    this.on('btn-back', () => this.showTitle());
+  }
   showPause() {
     const t = this.t;
     this.panel(`<h2>${t.pause}</h2>
@@ -1494,6 +1986,7 @@ class Game {
   showDeath() {
     const t = this.t;
     this.panel(`<img class="mascot-mini" src="${ART}mascot.webp" alt="" /><h2>${this.deathCause === 'self' ? t.selfDied : t.died}</h2>
+      ${this.lastKillerName ? `<div class="sub rival-line">${t.rivalSet(this.lastKillerName)}</div>` : ''}
       <div class="stats">
         <div class="stat"><div class="v">${pctStr(this.pct(0))}</div><div class="k">${t.statPct}</div></div>
         <div class="stat"><div class="v">✂️${this.kills}</div><div class="k">${t.statKills}</div></div>
@@ -1522,7 +2015,14 @@ class Game {
       MAP_UNLOCK_BEST.forEach((v, i) => { if (v > 0 && this.settlePrevBest < v && this.save.best >= v) fresh.push(t.newUnlockMap(t.mapNames[i])); });
       TITLE_BEST.forEach((v, i) => { if (v > 0 && this.settlePrevBest < v && this.save.best >= v) fresh.push(t.newUnlockTitle(t.titleNames[i])); });
       if (this.mode === 'daily' && this.save.dailyStreak > 0) fresh.push(t.streak(this.save.dailyStreak));
+      if (this.weeklyRewardGot > 0) fresh.push(t.weeklyReward(this.weeklyRewardGot));
+      if (this.runBonus > 0) fresh.push(t.bonusLine(this.runBonus));
       fresh.push(...this.settleAch);
+    }
+    // 幽灵线结算常显（放弃/短局也显示距最佳差多少）
+    if (this.settlePrevBest > 0) {
+      const diff = this.pct(0) * 100 - this.settlePrevBest;
+      fresh.push(diff >= 0 ? t.ghostBeat(diff.toFixed(1)) : t.ghostDiff((-diff).toFixed(1)));
     }
     this.panel(`<img class="mascot-mini" src="${ART}mascot.webp" alt="" /><h2>${title}</h2>
       <div class="sub">🏅 ${t.titleNames[ti]}${isBest ? ' · ' + t.newBest : ''} · ${t.best} ${this.save.best.toFixed(1)}% · 🪙 ${this.save.coins}</div>
@@ -1602,6 +2102,8 @@ class Game {
     kinds.forEach((kind, i) => {
       const bot = this.newEnt(i + 1, kind, BOT_NAMES[i], BOT_COLORS[i]);
       bot.alive = true;
+      bot.pLoop = 0.7 + Math.random() * 0.6; bot.pHunt = 0.7 + Math.random() * 0.6; bot.pSafe = 0.7 + Math.random() * 0.6;
+      bot.effLoop = bot.pLoop; bot.effHunt = bot.pHunt; bot.effSafe = bot.pSafe;
       const bs = this.findSpawn(90 + Math.cos(i / 7 * Math.PI * 2) * 30, 90 + Math.sin(i / 7 * Math.PI * 2) * 30, this.ents);
       this.grantSpawn(bot, bs.x, bs.y);
       this.ents.push(bot);
@@ -1669,35 +2171,21 @@ class Game {
     const game = this;
     class Scene extends Phaser.Scene {
       preload() {
-        this.load.image('arena', `${ART}arena.webp`);
         for (let i = 0; i < 12; i++) this.load.image(`skin-${i}`, skinArt(i));
+        this.load.image('arena', `${ART}arena.webp`); // 只作地面烘焙采样源，不上屏叠层
       }
       create() {
         game.scene = this;
-        this.cameras.main.setBackgroundColor('#141d45');
+        this.cameras.main.setBackgroundColor('#101a4a');
         this.cameras.main.setBounds(0, 0, WORLD, WORLD);
-        // 竞技场底：单张大图铺满全场（不再平铺镜像重复），提亮后墨浪透过空地半透层
-        if (this.textures.exists('arena'))
-          this.add.image(WORLD / 2, WORLD / 2, 'arena').setDepth(0).setAlpha(0.96)
-            .setDisplaySize(WORLD * 1.12, WORLD * 1.12);
-        // 网格底纹压在领地之下：空地透出细格，领地不透填充盖住网格（去代码网格感）
-        const grid = this.add.graphics().setDepth(0.5);
-        grid.lineStyle(1, 0x5a7fe0, 0.3);
-        for (let i = 0; i <= N; i += 5) {
-          grid.lineBetween(i * CELL, 0, i * CELL, WORLD);
-          grid.lineBetween(0, i * CELL, WORLD, i * CELL);
-        }
-        grid.lineStyle(2, 0x7d9bff, 0.32);
-        for (let i = 0; i <= N; i += 30) {
-          grid.lineBetween(i * CELL, 0, i * CELL, WORLD);
-          grid.lineBetween(0, i * CELL, WORLD, i * CELL);
-        }
-        const tex = this.textures.createCanvas('territory', N, N) as Phaser.Textures.CanvasTexture;
-        const src = tex.getSourceImage() as HTMLCanvasElement;
-        const sctx = src.getContext('2d')!;
+        // arena 墨浪烘焙进领地纹理（空地垫底+领地墨迹明暗），与标题同色板；
+        // 纹理直接用 texCanvas 本体（省整图拷贝），NEAREST 子像素边缘清晰不糊
+        const arenaSrc = this.textures.exists('arena')
+          ? this.textures.get('arena').getSourceImage() as CanvasImageSource : null;
+        game.buildGround(arenaSrc);
+        const tex = this.textures.addCanvas('territory', game.texCanvas) as Phaser.Textures.CanvasTexture;
         game.setupTitleWorld();
-        sctx.drawImage(game.texCanvas, 0, 0);
-        game.onTexRefresh = () => { sctx.clearRect(0, 0, N, N); sctx.drawImage(game.texCanvas, 0, 0); tex.refresh(); };
+        game.onTexRefresh = () => tex.refresh();
         game.refreshTerritoryTexture();
         const img = this.add.image(0, 0, 'territory').setOrigin(0, 0).setDepth(1);
         img.setDisplaySize(WORLD, WORLD);
@@ -1708,8 +2196,10 @@ class Game {
         game.arrow = this.add.triangle(0, 0, 0, 26, 15, -14, -15, -14, 0xffd75d)
           .setDepth(20).setVisible(false).setStrokeStyle(3, 0xffffff);
         game.nameTexts = Array.from({ length: 8 }, () =>
-          this.add.text(0, 0, '', { fontSize: '19px', fontStyle: 'bold', color: '#eaf6ff' })
-            .setOrigin(0.5).setDepth(15).setShadow(0, 1, '#000', 4, true, true));
+          this.add.text(0, 0, '', { fontSize: '19px', fontStyle: 'bold', color: '#eaf6ff',
+            stroke: '#05081c', strokeThickness: 5, backgroundColor: 'rgba(5,8,28,0.55)',
+            padding: { x: 7, y: 3 } })
+            .setOrigin(0.5).setDepth(15)); // 描边+底牌代阴影模糊（shadowBlur 每帧重栅格）
         const applyZoom = () => {
           const w = this.scale.width, h = this.scale.height;
           const title = game.state === 'title';
@@ -1748,7 +2238,10 @@ class Game {
           }
         }
         if (game.dirtyTex) game.refreshTerritoryTexture();
-        game.drawWorld(rawDt);
+        // 暂停/选卡/结算画面静止：只画一帧，后续跳过 Graphics 全量重绘
+        const staticState = game.state === 'paused' || game.state === 'draft' || game.state === 'settled';
+        if (!staticState || !game.staticDrawn) game.drawWorld(rawDt);
+        game.staticDrawn = staticState;
         if (game.state === 'playing' || game.state === 'dead') {
           const p = game.ents[0];
           if (p) this.cameras.main.centerOn(
@@ -1758,9 +2251,13 @@ class Game {
         }
       }
     }
+    // 渲染分辨率封顶（横屏长边 832/竖屏 768，CSS 拉满）：软件 Canvas 全屏栅格是帧率主成本，DOM HUD 原生
+    const capEdge = window.innerWidth >= window.innerHeight ? 832 : 768;
+    const capK = Math.min(1, capEdge / Math.max(window.innerWidth, window.innerHeight));
     new Phaser.Game({
-      type: Phaser.CANVAS, parent: 'app', backgroundColor: '#141d45',
-      scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
+      type: Phaser.CANVAS, parent: 'app', backgroundColor: '#101a4a',
+      scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH,
+        width: Math.round(window.innerWidth * capK), height: Math.round(window.innerHeight * capK) },
       scene: [Scene], render: { antialias: true }, fps: { target: 60 },
     });
   }
@@ -1769,7 +2266,7 @@ class Game {
   simulate(runs: number, firstRun: boolean, expert = false) {
     const saved = { state: this.state, save: JSON.stringify(this.save) };
     this.simMode = true; this.simExpert = expert; this.simSerious = !expert;
-    const results: { t: number; pct: number; kills: number; died: boolean; firstClose: number; peak: number }[] = [];
+    const results: { t: number; pct: number; kills: number; died: boolean; firstClose: number; peak: number; arch: string[] }[] = [];
     for (let r = 0; r < runs; r++) {
       this.simRun = r;
       this.save.firstDone = !firstRun;
@@ -1789,7 +2286,7 @@ class Game {
         if (died) break;
       }
       this.killEnt = origKill;
-      results.push({ t: Math.round(this.time), pct: +(this.pct(0) * 100).toFixed(1), kills: this.kills, died, firstClose: Math.round(this.firstCloseAt), peak: +peak.toFixed(1) });
+      results.push({ t: Math.round(this.time), pct: +(this.pct(0) * 100).toFixed(1), kills: this.kills, died, firstClose: Math.round(this.firstCloseAt), peak: +peak.toFixed(1), arch: [...this.archActive] });
     }
     this.simMode = false; this.simExpert = false; this.simSerious = false;
     this.save = JSON.parse(saved.save) as Save;
@@ -1814,6 +2311,8 @@ class Game {
       missionAny: rate(r => r.peak >= 15 || r.kills >= 3 || r.t >= 180),
       survivors: results.filter(r => r.t >= 300).length,
       survivorAvgPeak: (() => { const s = results.filter(r => r.t >= 300); return s.length ? Math.round(s.reduce((a, r) => a + r.peak, 0) / s.length * 10) / 10 : 0; })(),
+      archAny: rate(r => r.arch.length > 0),
+      archRates: Object.fromEntries(ARCHETYPES.map(a => [a.id, rate(r => r.arch.includes(a.id))])),
     };
   }
 }
@@ -1833,11 +2332,19 @@ window.__ink = {
     firstCloseAt: game.firstCloseAt, maxLoop: +(game.maxLoop * 100).toFixed(2),
     buffs: { ...game.buffs }, draftIdx: game.draftIdx, skin: game.save.skin,
     achDone: game.save.achDone.length, unlocked: game.unlockedCount(), boostKind: game.save.boostKind,
+    mode: game.mode, chain: game.chain, runBonus: game.runBonus, escapes: game.escapes,
+    rival: game.save.rival, rivalAtStart: game.rivalAtStart, dangerArmed: game.dangerArmedAt > 0,
+    archActive: [...game.archActive], shieldUsed: game.shieldUsed, seedArch: ARCHETYPES[game.seedArch].id,
+    bots: game.ents.slice(1).map(e => ({ name: e.name, kind: e.kind, mood: e.mood,
+      pLoop: +e.pLoop.toFixed(2), pHunt: +e.pHunt.toFixed(2), pSafe: +e.pSafe.toFixed(2),
+      effLoop: +e.effLoop.toFixed(2), effHunt: +e.effHunt.toFixed(2), effSafe: +e.effSafe.toFixed(2) })),
+    weeklyDone: game.save.weeklyDoneWeek === game.weeklyKey(), weeklyBest: game.save.weeklyBest,
+    weeklyRewardGot: game.weeklyRewardGot, banner: document.getElementById('banner')?.textContent || '',
   }),
   simulate: (runs: number, first: boolean, expert = false) => game.simulate(runs, first, expert),
   // QA：把一只机器人的尾迹摆到玩家正前方（真拖切尾用）
-  placeBotTrailAhead: () => {
-    const p = game.ents[0], bot = game.ents[1];
+  placeBotTrailAhead: (id = 1) => {
+    const p = game.ents[0], bot = game.ents[id];
     bot.alive = true; bot.scripted = false;
     for (const c of bot.trail) game.trailOwner[c] = -1;
     bot.trail = [];
