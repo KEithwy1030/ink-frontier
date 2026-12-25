@@ -22,10 +22,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
 button{font-family:inherit;cursor:pointer}
 #app{position:fixed;inset:0}#app canvas{display:block}
-#hero-bg{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 18%;z-index:1;pointer-events:none;transition:opacity .6s}
-#hero-bg.off{opacity:0}
-#hero-shade{position:fixed;inset:0;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(5,7,15,.05),rgba(5,7,15,.25) 55%,rgba(5,7,15,.78));transition:opacity .6s}
-#hero-shade.off{opacity:0}
+#hero-bg{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 18%;z-index:1;pointer-events:none;transition:opacity .6s,visibility 0s}
+#hero-bg.off{opacity:0;visibility:hidden;transition:opacity .6s,visibility 0s .6s}
+#hero-shade{position:fixed;inset:0;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(5,7,15,.05),rgba(5,7,15,.25) 55%,rgba(5,7,15,.78));transition:opacity .6s,visibility 0s}
+#hero-shade.off{opacity:0;visibility:hidden;transition:opacity .6s,visibility 0s .6s}
 .mascot-hero{display:block;width:104px;height:104px;object-fit:contain;margin:-52px auto -14px;filter:drop-shadow(0 10px 26px rgba(34,211,238,.55));animation:bob 2.6s ease-in-out infinite;position:relative;z-index:2}
 @keyframes bob{50%{transform:translateY(-8px) rotate(-2deg)}}
 .mascot-mini{display:block;width:92px;height:92px;object-fit:contain;margin:-8px auto -6px;filter:drop-shadow(0 8px 20px rgba(240,171,252,.5))}
@@ -38,12 +38,25 @@ button{font-family:inherit;cursor:pointer}
 #hud{position:fixed;inset:0;pointer-events:none;z-index:10;display:none}
 #hud.on{display:block}
 .hud-tl{position:absolute;top:calc(10px + env(safe-area-inset-top));left:14px}
-#pct{font-size:40px;font-weight:900;line-height:1;color:var(--cyan);text-shadow:0 0 18px rgba(34,211,238,.8);font-variant-numeric:tabular-nums}
+#pct{font-size:40px;font-weight:900;line-height:1;color:var(--cyan);text-shadow:0 2px 0 rgba(3,20,32,.85);font-variant-numeric:tabular-nums}
 #rank{font-size:14px;font-weight:800;color:var(--dim);margin-top:2px}
-#mission{margin-top:6px;font-size:14px;font-weight:800;background:rgba(9,13,34,.7);border:1px solid var(--line);
-border-radius:999px;padding:4px 10px;display:inline-block}
+#mission{font-size:15px;font-weight:900;white-space:nowrap}
+/* 底部细条：任务+称号/距最佳/流派进度（左上只留大%+排名，不与排行榜重复） */
+.hud-bottom{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));
+width:min(540px,58vw)}
+#hud-progress{background:rgba(9,13,34,.72);border:1px solid var(--line);
+border-radius:16px;padding:6px 12px 7px;display:block}
+#hud-progress .hud-row{display:flex;align-items:center;gap:10px}
+#hud-progress .hud-track{flex:1;margin:0;min-width:60px}
+.hud-track{position:relative;height:9px;border-radius:99px;background:rgba(255,255,255,.15);margin:7px 2px 6px;min-width:190px}
+.hud-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--cyan),#7dffb2,var(--gold))}
+.hud-tick{position:absolute;top:-3px;width:3px;height:15px;border-radius:2px;transform:translateX(-50%)}
+.tick-mission{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+.tick-title{background:#7dffb2;box-shadow:0 0 8px #7dffb2}
+.tick-ghost{background:#c4b5fd;box-shadow:0 0 8px #c4b5fd}
+#hud-sub{font-size:12.5px;font-weight:800;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
 .hud-tc{position:absolute;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);text-align:center}
-#timer{font-size:30px;font-weight:900;text-shadow:0 0 16px rgba(34,211,238,.5);font-variant-numeric:tabular-nums}
+#timer{font-size:30px;font-weight:900;text-shadow:0 2px 0 rgba(3,20,32,.85);font-variant-numeric:tabular-nums}
 #kills{font-size:15px;font-weight:900;color:var(--pink)}
 .hud-tr{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;text-align:right}
 #board{background:rgba(9,13,34,.66);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:7px 10px;font-size:13px;font-weight:800;min-width:118px}
@@ -56,7 +69,7 @@ color:var(--ink);font-size:20px;font-weight:900}
 #minimap{position:absolute;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));width:118px;height:118px;
 border-radius:14px;border:1px solid rgba(255,255,255,.2);background:rgba(5,7,15,.7)}
 #coins-hud{position:absolute;left:14px;bottom:calc(14px + env(safe-area-inset-bottom));font-size:18px;font-weight:900;color:var(--gold);
-text-shadow:0 0 12px rgba(255,215,93,.6)}
+text-shadow:0 2px 0 rgba(28,16,4,.85)}
 #guide{position:absolute;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);
 font-size:19px;font-weight:900;background:rgba(9,13,34,.78);border:1px solid var(--line);border-radius:999px;
 padding:8px 18px;display:none;white-space:nowrap;max-width:94vw}
@@ -134,7 +147,7 @@ margin:6px 0;font-weight:900;font-size:16px}
 .lb-row.me{border:1px solid var(--cyan);background:rgba(34,211,238,.14)}
 
 /* 复玩钩子：解锁追赶条/称号进度/每日徽标 + 危险红晕 */
-#danger{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:0;transition:opacity .25s;
+#danger{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .25s;
 background:radial-gradient(ellipse at center,transparent 52%,rgba(255,45,85,.55) 100%)}
 #title-progress{margin-top:6px;font-size:12.5px;font-weight:800;color:var(--gold);
 background:rgba(9,13,34,.7);border:1px solid rgba(255,215,93,.45);border-radius:999px;
@@ -151,14 +164,63 @@ button.chase:active{transform:scale(.98)}
 .badge.done{color:#7dffb2}
 .sub.fresh{color:var(--gold);font-size:16px}
 .tile .bar{margin:6px 6px 0}
+/* 打磨轮：标题减负（开始最突出、次要入口收拢）/幽灵线/榜首金框/危险脉冲 */
+.big-btn.hero-start{min-height:68px;font-size:31px;margin:14px 0 6px;animation:startPulse 1.8s ease-in-out infinite}
+@keyframes startPulse{50%{box-shadow:0 0 46px rgba(34,211,238,.95)}}
+.cards.missions{margin:6px 0 2px}.cards.missions .card{min-height:64px;padding:7px 5px}
+.cards.missions .card .ic img{width:32px;height:32px}
+.secondary{margin-top:10px;padding:8px 10px 4px;border:1px solid rgba(255,255,255,.12);border-radius:18px;background:rgba(255,255,255,.035)}
+.secondary .title-icons{margin-top:6px}
+.secondary .title-icons button{min-height:46px;font-size:13.5px;padding:4px 2px}
+.secondary .title-icons .ic img{width:34px;height:34px}
+.secondary .badge{font-size:10.5px}
+.ghost-btn.slim{min-height:40px;font-size:16px;margin:6px 0}
+.sub.rival-line{color:#ff8fa8;margin:-4px 0 2px}
+#ghost{margin-top:6px;font-size:12.5px;font-weight:800;color:#c4b5fd;background:rgba(9,13,34,.7);
+border:1px solid rgba(196,181,253,.45);border-radius:999px;padding:4px 10px;display:inline-flex;align-items:center;gap:8px;max-width:66vw}
+#ghost em{font-style:normal;white-space:nowrap}
+.ghost-track{position:relative;display:inline-block;width:74px;height:8px;border-radius:99px;background:rgba(255,255,255,.14);overflow:visible;flex:none}
+.ghost-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#a78bfa,#f0abfc);transition:width .4s}
+.ghost-track::after{content:'';position:absolute;right:-1px;top:-3px;width:3px;height:14px;border-radius:2px;background:var(--gold);box-shadow:0 0 8px var(--gold)}
+#board div.first{border:1.5px solid var(--gold);border-radius:9px;background:linear-gradient(90deg,rgba(255,215,93,.22),rgba(255,215,93,.06));
+box-shadow:0 0 12px rgba(255,215,93,.45);padding:2px 6px;margin:1px -4px}
+#danger.pulse{animation:dangerPulse .55s ease-in-out infinite alternate}
+@keyframes dangerPulse{from{box-shadow:inset 0 0 60px rgba(255,45,85,.25)}to{box-shadow:inset 0 0 130px rgba(255,45,85,.75)}}
+/* 第二打磨轮：标题「更多」折叠（首屏只留墨灵/开始/任务/追赶条）+ 流派进度 */
+.more-btn{display:block;width:100%;min-height:44px;margin-top:10px;border-radius:16px;font-size:16px;font-weight:900;
+color:var(--dim);background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.28)}
+.more-btn:active{transform:scale(.98)}
+#title-more{display:none}
+#title-more.open{display:block;animation:sheetUp .25s ease}
+.arch-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 2px}
+.arch{border:1.5px solid rgba(255,255,255,.16);background:rgba(255,255,255,.04);border-radius:14px;padding:8px 10px;text-align:left}
+.arch.on{border-color:var(--gold);background:linear-gradient(90deg,rgba(255,215,93,.18),rgba(240,171,252,.12));box-shadow:0 0 16px rgba(255,215,93,.4)}
+.arch .an{font-size:15px;font-weight:900}
+.arch .ap{font-size:12.5px;font-weight:800;color:var(--dim);margin-top:2px}
+.arch .ae{font-size:12px;font-weight:800;color:var(--gold);margin-top:2px}
+.card .arch-tag{font-size:11.5px;color:#04121c;background:linear-gradient(90deg,var(--gold),#ff9d5c);
+font-weight:900;display:inline-block;border-radius:99px;padding:1px 8px;margin-top:5px}
+.mission-row{display:flex;align-items:center;gap:8px;margin-top:10px}
+.mission-label{font-size:13px;font-weight:900;color:var(--dim);white-space:nowrap}
+.mission-chip{flex:1;min-height:44px;border-radius:14px;border:1.5px solid rgba(255,255,255,.2);
+background:rgba(255,255,255,.06);color:var(--ink);font-size:14px;font-weight:900;
+display:flex;align-items:center;justify-content:center;gap:5px;padding:4px 2px}
+.mission-chip img{width:24px;height:24px;object-fit:contain}
+.mission-chip.sel{border-color:var(--cyan);background:rgba(34,211,238,.18);box-shadow:0 0 16px rgba(34,211,238,.45)}
+.arch-hint{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;
+font-size:13.5px;font-weight:800;color:var(--dim)}
+.arch-hint button{width:28px;height:28px;border-radius:50%;border:1.5px solid var(--line);
+background:rgba(255,255,255,.07);color:var(--ink);font-size:15px;font-weight:900;flex:none}
 @media (max-width:520px){
+ .hud-bottom{width:calc(100vw - 196px);min-width:168px}
+ #mission{font-size:13px}
  #pct{font-size:32px}#timer{font-size:24px}#board{min-width:96px;font-size:12px}
  .icon-btn{width:44px;height:44px}
  #minimap{width:92px;height:92px}#banner{font-size:32px}.sheet h1{font-size:34px}
  #guide{font-size:16px;bottom:calc(120px + env(safe-area-inset-bottom))}
 }
 </style>
-  <script type="module" crossorigin src="./assets/index-DWOs4azM.js"></script>
+  <script type="module" crossorigin src="./assets/index-DU0vBL66.js"></script>
 </head>
 <body>
 <div id="app"></div>
@@ -166,7 +228,8 @@ button.chase:active{transform:scale(.98)}
 <div id="hero-shade"></div>
 <div id="danger"></div>
 <div id="hud">
-  <div class="hud-tl"><div id="pct">0.0%</div><div id="rank"></div><div><span id="mission"></span></div><div><span id="title-progress"></span></div></div>
+  <div class="hud-tl"><div id="pct">0.0%</div><div id="rank"></div></div>
+  <div class="hud-bottom"><div id="hud-progress"><div class="hud-row"><div id="mission"></div><div class="hud-track"><i id="hud-fill"></i><span class="hud-tick tick-mission" id="tick-mission"></span><span class="hud-tick tick-title" id="tick-title"></span><span class="hud-tick tick-ghost" id="tick-ghost"></span></div></div><div id="hud-sub"></div></div></div>
   <div class="hud-tc"><div id="timer">5:00</div><div id="kills"></div></div>
   <div class="hud-btns">
     <button class="icon-btn" id="btn-pause" aria-label="pause">⏸</button>
@@ -174,7 +237,7 @@ button.chase:active{transform:scale(.98)}
   </div>
   <div class="hud-tr"><div id="board"></div></div>
   <div id="coins-hud"></div>
-  <canvas id="minimap" width="180" height="180"></canvas>
+  <canvas id="minimap" width="120" height="120"></canvas>
   <div id="guide"></div>
 </div>
 <div id="joy"><div id="joy-knob"></div></div>
