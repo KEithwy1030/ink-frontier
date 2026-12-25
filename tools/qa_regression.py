@@ -21,7 +21,7 @@ with sync_playwright() as pw:
     chk('title', pg.locator('#btn-start').count() == 1)
     chk('first-run no boost', pg.locator('#btn-boost').count() == 0)
     pg.screenshot(path=ROOT + '/shots/art-05-title.png')
-    for btn in ['#btn-skins', '#btn-maps', '#btn-daily']:
+    for btn in ['#btn-skins', '#btn-maps', '#btn-daily', '#btn-ach']:
         pg.click(btn); pg.wait_for_timeout(500)
         chk('panel ' + btn, pg.locator('#btn-back').count() == 1)
         pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
@@ -30,9 +30,21 @@ with sync_playwright() as pw:
     pg.click('#btn-start'); pg.wait_for_timeout(600)
     s0 = st(); chk('playing', s0['state'] == 'playing', str(s0))
     # 闭环键盘导航到航点（真键盘，转向半径下也能闭合）
+    def handle_draft():
+        # 构筑三选一弹出时真点一张（避开护尾，免得后面死亡路径被挡）
+        for _ in range(4):
+            cards = pg.locator('[data-buff]')
+            if cards.count() == 0: return
+            picked = False
+            for i in range(cards.count()):
+                if cards.nth(i).get_attribute('data-buff') != 'shield':
+                    cards.nth(i).click(); picked = True; break
+            if not picked: cards.first.click()
+            pg.wait_for_timeout(400)
     def goto(tx, ty, tol=1.6, timeout=14):
         held = set()
         for _ in range(int(timeout * 10)):
+            handle_draft()
             p = st()['player']
             if not p['alive']: break
             dx, dy = tx - p['x'], ty - p['y']
@@ -62,6 +74,7 @@ with sync_playwright() as pw:
         goto(pos['bx'] + 9, pos['by'] - 6, tol=1.4, timeout=8)
         if st()['kills'] >= 1: break
     pg.wait_for_timeout(500)
+    handle_draft()
     s2 = st(); chk('tail cut kill', s2['kills'] >= 1, str(s2))
     pg.screenshot(path=ROOT + '/shots/art-07-aftercut.png')
     pg.click('#btn-pause'); pg.wait_for_timeout(400)
@@ -74,6 +87,8 @@ with sync_playwright() as pw:
         and pg.locator('#btn-double').count() == 0)
     pg.click('#btn-settle-home'); pg.wait_for_timeout(600)
     chk('home', pg.locator('#btn-start').count() == 1)
+    chk('mission perk text', '本局' in pg.locator('[data-mission="kill"]').inner_text())
+    chk('chase unlock count', '/38' in pg.locator('#btn-chase').inner_text())
     pg.click('#btn-lang'); pg.wait_for_timeout(500); chk('en', st()['lang'] == 'en')
     pg.click('#btn-lang'); pg.wait_for_timeout(500); chk('zh back', st()['lang'] == 'zh')
     pg.click('#btn-start'); pg.wait_for_timeout(800)

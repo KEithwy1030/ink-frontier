@@ -14,7 +14,7 @@ export type TelemetryEventType =
   | 'session_start' | 'run_start' | 'first_close' | 'big_loop' | 'kill'
   | 'death' | 'revive_click' | 'mission_choice' | 'mission_complete'
   | 'run_end' | 'restart' | 'share_reward' | 'unlock' | 'lang_switch'
-  | 'test_ping';
+  | 'test_ping' | 'draft_pick' | 'achievement';
 
 interface QueuedEvent {
   type: TelemetryEventType;
