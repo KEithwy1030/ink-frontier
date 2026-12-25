@@ -306,13 +306,13 @@ class Game {
     if (old >= 0) this.counts[old]--;
     this.owner[cell] = id;
     if (id >= 0) this.counts[id]++;
-    this.dirtyTex = true; this.dirtyCells.add(cell);
-    // 邻格一并重绘：领地边缘高光随边界移动（纯纹理，不碰判定）
+    this.dirtyTex = true;
+    // 半径 2 邻格一并重绘：领地发光边缘+内圈高光随边界移动（纯纹理，不碰判定）
     const cx = cell % N, cy = (cell / N) | 0;
-    if (cx > 0) this.dirtyCells.add(cell - 1);
-    if (cx < N - 1) this.dirtyCells.add(cell + 1);
-    if (cy > 0) this.dirtyCells.add(cell - N);
-    if (cy < N - 1) this.dirtyCells.add(cell + N);
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx >= 0 && nx < N && ny >= 0 && ny < N) this.dirtyCells.add(ny * N + nx);
+    }
   }
   grantSpawn(e: Ent, cx: number, cy: number) {
     const h = Math.floor(SPAWN / 2);
@@ -869,28 +869,58 @@ class Game {
     const img = this.texImage;
     const rgb = (hex: number) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
     const palette = this.ents.map(e => rgb(e.color));
-    // 领地纹理密度：棋盘明暗+斜纹+墨点噪+边缘高光；空地微噪+网格点；void 稀疏星点（确定性哈希）
+    // 对局美术（2026-12-25 盲判短板修复）：领地高饱和不透填充+发光边缘，空地半透亮靛透出竞技场底，
+    // void 边缘霓虹描边读出地图形状；每位主人一种纹样，机器人领地一眼可辨（确定性哈希，纯表现）
     const hash = (x: number, y: number) => { let h = (x * 73856093) ^ (y * 19349663); h = Math.imul(h ^ (h >> 13), 1274126177); return ((h ^ (h >> 16)) >>> 0) / 4294967296; };
+    const sat = palette.map(([r, g, b]) => { // 提饱和：离灰轴推远 1.45 倍
+      const m = (r + g + b) / 3;
+      return [m + (r - m) * 1.3, m + (g - m) * 1.3, m + (b - m) * 1.3];
+    });
     const paint = (c: number) => {
       const o = this.owner[c], p = c * 4, x = c % N, y = (c / N) | 0, h = hash(x, y);
       if (o === -2) {
-        const star = h > 0.985 ? 70 : h > 0.94 ? 26 : 0;
-        img.data[p] = 4 + star * 0.6; img.data[p + 1] = 6 + star * 0.8; img.data[p + 2] = 14 + star; img.data[p + 3] = 238;
+        const rim = (x > 0 && this.owner[c - 1] !== -2) || (x < N - 1 && this.owner[c + 1] !== -2) ||
+          (y > 0 && this.owner[c - N] !== -2) || (y < N - 1 && this.owner[c + N] !== -2);
+        if (rim) { img.data[p] = 168; img.data[p + 1] = 62; img.data[p + 2] = 196; img.data[p + 3] = 255; }
+        else {
+          const star = h > 0.985 ? 90 : h > 0.94 ? 34 : 0;
+          img.data[p] = 18 + star * 0.6; img.data[p + 1] = 12 + star * 0.8; img.data[p + 2] = 44 + star; img.data[p + 3] = 242;
+        }
       } else if (o === -1) {
-        const dot = x % 5 === 0 && y % 5 === 0 ? 16 : 0, n = h * 7;
-        img.data[p] = 13 + n + dot * 0.5; img.data[p + 1] = 19 + n + dot * 0.7; img.data[p + 2] = 46 + n * 1.6 + dot; img.data[p + 3] = 178;
+        // 大块明暗斑（低频正弦）打破均匀暗场，alpha 低让竞技场墨浪透出来
+        const patch = Math.sin(x * 0.09) + Math.cos(y * 0.075) + Math.sin((x + y) * 0.04);
+        const dot = x % 5 === 0 && y % 5 === 0 ? 26 : 0, n = h * 9;
+        img.data[p] = 34 + patch * 7 + n + dot * 0.5;
+        img.data[p + 1] = 52 + patch * 9 + n + dot * 0.8;
+        img.data[p + 2] = 118 + patch * 16 + n * 1.6 + dot;
+        img.data[p + 3] = 86;
       } else {
-        const [r, g, b] = palette[o] || [255, 255, 255];
-        let f = (x + y) % 2 === 0 ? 0.66 : 0.78;
-        if ((x - y) % 7 === 0) f += 0.16;
-        if (h > 0.92) f += 0.28; else if (h < 0.08) f -= 0.14;
-        const edge = (x > 0 && this.owner[c - 1] !== o && this.owner[c - 1] !== -2) ||
-          (x < N - 1 && this.owner[c + 1] !== o && this.owner[c + 1] !== -2) ||
-          (y > 0 && this.owner[c - N] !== o && this.owner[c - N] !== -2) ||
-          (y < N - 1 && this.owner[c + N] !== o && this.owner[c + N] !== -2);
-        if (edge) { img.data[p] = Math.min(255, r * 1.05 + 42); img.data[p + 1] = Math.min(255, g * 1.05 + 42); img.data[p + 2] = Math.min(255, b * 1.05 + 42); }
-        else { img.data[p] = r * f; img.data[p + 1] = g * f; img.data[p + 2] = b * f; }
-        img.data[p + 3] = 222;
+        const [r, g, b] = sat[o] || [255, 255, 255];
+        let f = (x + y) % 2 === 0 ? 0.9 : 0.93;
+        // 每人一种纹样：斜纹/反斜纹/墨点/十字，近色领地也分得开
+        const pat = o % 4;
+        if (pat === 0 && (x - y) % 6 === 0) f += 0.14;
+        else if (pat === 1 && (x + y) % 6 === 0) f += 0.14;
+        else if (pat === 2 && x % 4 === 0 && y % 4 === 0) f += 0.22;
+        else if (pat === 3 && (x % 6 === 0 || y % 6 === 0)) f += 0.1;
+        if (h > 0.93) f += 0.2; else if (h < 0.06) f -= 0.1;
+        const nb = [x > 0 ? this.owner[c - 1] : -2, x < N - 1 ? this.owner[c + 1] : -2,
+          y > 0 ? this.owner[c - N] : -2, y < N - 1 ? this.owner[c + N] : -2];
+        const edge = nb.some(v => v !== o);
+        if (edge) { // 发光边缘：向白混 55%（玩家 70% 更亮），一眼读出边界
+          const w = o === 0 ? 0.45 : 0.32;
+          img.data[p] = r + (255 - r) * w; img.data[p + 1] = g + (255 - g) * w; img.data[p + 2] = b + (255 - b) * w;
+        } else {
+          // 内圈高光：邻格是边缘格时提亮，形成双层光晕
+          const nearEdge = nb.some((v, i) => {
+            const nc = [c - 1, c + 1, c - N, c + N][i];
+            return v === o && ((nc % N > 0 && this.owner[nc - 1] !== o) || (nc % N < N - 1 && this.owner[nc + 1] !== o) ||
+              (nc >= N && this.owner[nc - N] !== o) || (nc < N * (N - 1) && this.owner[nc + N] !== o));
+          });
+          if (nearEdge) f += 0.1;
+          img.data[p] = r * f; img.data[p + 1] = g * f; img.data[p + 2] = b * f;
+        }
+        img.data[p + 3] = 255;
       }
     };
     if (this.fullDirty || this.dirtyCells.size > 9000) { for (let c = 0; c < N * N; c++) paint(c); this.fullDirty = false; }
@@ -907,12 +937,18 @@ class Game {
       if (!e.alive || e.trail.length === 0) continue;
       const pts = e.trail.map(c => ({ x: ((c % N) + 0.5) * CELL, y: (((c / N) | 0) + 0.5) * CELL }));
       pts.push({ x: e.x * CELL, y: e.y * CELL });
-      const glowW = e.id === 0 && this.dominanceOn ? 22 : 15;
-      for (const [w, a, col] of [[glowW, 0.2, e.color], [11, 0.9, e.color], [4, 0.95, 0xffffff]] as const) {
+      // 粗霓虹带：外光晕+彩带+白芯，拐点填圆抹平阶梯折线感
+      const glowW = e.id === 0 && this.dominanceOn ? 38 : 30;
+      for (const [w, a, col] of [[glowW, 0.16, e.color], [20, 0.5, e.color], [13, 1, e.color]] as const) {
         g.lineStyle(w, col, a); g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
         for (const pt of pts) g.lineTo(pt.x, pt.y);
         g.strokePath();
       }
+      g.fillStyle(e.color, 1);
+      for (const pt of pts) g.fillCircle(pt.x, pt.y, 6.5);
+      g.lineStyle(4, 0xffffff, 0.9); g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
+      for (const pt of pts) g.lineTo(pt.x, pt.y);
+      g.strokePath();
     }
     // 墨浪
     this.waves = this.waves.filter(w => w.alpha > 0.02);
@@ -928,8 +964,9 @@ class Game {
       if (!e.alive) { if (nt) nt.setVisible(false); if (hs) hs.setVisible(false); continue; }
       const x = e.x * CELL, y = e.y * CELL;
       const blink = this.time < e.invulnUntil && Math.floor(this.time * 8) % 2 === 0;
-      g.fillStyle(e.color, blink ? 0.3 : 0.32); g.fillCircle(x, y, 31);
-      g.lineStyle(3, e.color, blink ? 0.4 : 0.9); g.strokeCircle(x, y, 30);
+      g.fillStyle(e.color, blink ? 0.3 : 0.4); g.fillCircle(x, y, 38);
+      g.lineStyle(4, e.color, blink ? 0.4 : 1); g.strokeCircle(x, y, 36);
+      g.lineStyle(2, 0xffffff, blink ? 0.3 : 0.75); g.strokeCircle(x, y, 40);
       if (hs) {
         const want = e.id === 0 ? `skin-${this.save.skin}` : `skin-${BOT_TOTEM[e.id - 1]}`;
         if (hs.texture.key !== want && this.scene.textures.exists(want)) hs.setTexture(want);
@@ -937,7 +974,8 @@ class Game {
         hs.setVisible(true).setPosition(x, y - 2).setDisplaySize(68 * bob, 68 * bob)
           .setAlpha(blink ? 0.45 : 1).setRotation(Math.sin(performance.now() / 300 + e.id) * 0.06);
       }
-      if (nt) { nt.setVisible(true); nt.setPosition(x, y - 44); const nm = e.id === 0 ? this.t.you : e.name; if (nt.text !== nm) nt.setText(nm); }
+      if (nt) { nt.setVisible(true); nt.setPosition(x, y - 52); const nm = e.id === 0 ? this.t.you : e.name; if (nt.text !== nm) nt.setText(nm);
+        const hex = '#' + e.color.toString(16).padStart(6, '0'); if (nt.style.color !== hex) nt.setColor(hex); }
       // 移动粒子拖尾：出领地（拉尾迹）更密，主宰/加速金色火花
       const exposed = e.trail.length > 0;
       const rate = exposed ? 0.85 : 0.4;
@@ -1436,15 +1474,21 @@ class Game {
       }
       create() {
         game.scene = this;
-        this.cameras.main.setBackgroundColor('#05070f');
+        this.cameras.main.setBackgroundColor('#141d45');
         this.cameras.main.setBounds(0, 0, WORLD, WORLD);
-        // 主视觉垫竞技场底（领地纹理半透，墨浪透出来）
+        // 竞技场底：单张大图铺满全场（不再平铺镜像重复），提亮后墨浪透过空地半透层
         if (this.textures.exists('arena'))
-          this.add.tileSprite(0, 0, WORLD, WORLD, 'arena').setOrigin(0, 0).setDepth(0).setAlpha(0.62).setTileScale(1.35, 1.35);
-        // 网格底纹
-        const grid = this.add.graphics().setDepth(2);
-        grid.lineStyle(1, 0x2a4076, 0.55);
+          this.add.image(WORLD / 2, WORLD / 2, 'arena').setDepth(0).setAlpha(0.96)
+            .setDisplaySize(WORLD * 1.12, WORLD * 1.12);
+        // 网格底纹压在领地之下：空地透出细格，领地不透填充盖住网格（去代码网格感）
+        const grid = this.add.graphics().setDepth(0.5);
+        grid.lineStyle(1, 0x5a7fe0, 0.3);
         for (let i = 0; i <= N; i += 5) {
+          grid.lineBetween(i * CELL, 0, i * CELL, WORLD);
+          grid.lineBetween(0, i * CELL, WORLD, i * CELL);
+        }
+        grid.lineStyle(2, 0x7d9bff, 0.32);
+        for (let i = 0; i <= N; i += 30) {
           grid.lineBetween(i * CELL, 0, i * CELL, WORLD);
           grid.lineBetween(0, i * CELL, WORLD, i * CELL);
         }
@@ -1515,7 +1559,7 @@ class Game {
       }
     }
     new Phaser.Game({
-      type: Phaser.CANVAS, parent: 'app', backgroundColor: '#05070f',
+      type: Phaser.CANVAS, parent: 'app', backgroundColor: '#141d45',
       scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
       scene: [Scene], render: { antialias: true }, fps: { target: 60 },
     });

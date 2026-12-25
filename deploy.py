@@ -128,11 +128,15 @@ def push_tree(owner, files, branch, message):
 def main():
     owner = call("GET", "/user")["login"]
     print("owner:", owner)
-    r = call("POST", "/user/repos",
-             {"name": REPO, "private": False, "auto_init": True,
-              "description": "Ink Frontier - neon territory .io game"},
-             ok_codes=(422,))
-    print("repo:", "created" if r.get("id") else "already exists")
+    r = call("GET", f"/repos/{owner}/{REPO}", ok_codes=(404,))
+    if not r.get("id"):
+        r = call("POST", "/user/repos",
+                 {"name": REPO, "private": False, "auto_init": True,
+                  "description": "Ink Frontier - neon territory .io game"},
+                 ok_codes=(422,))
+        print("repo: created")
+    else:
+        print("repo: already exists")
 
     # 先推构建上线，再推源码：源码推送出问题不许挡住站点更新。
     # crazygames-single 是构建产物（8.7MB 单文件），不进源码树。

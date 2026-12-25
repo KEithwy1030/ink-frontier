@@ -3,7 +3,7 @@
 **Title:** Ink Frontier
 **Tagline:** Loop land. Cut tails. Flip the game in one strike.
 **Category:** .io / Territory / Arcade
-**Package:** `ink-frontier-crazygames.zip` (single `index.html`, ~1.47 MB, no external requests except optional telemetry)
+**Package:** `ink-frontier-crazygames.zip` (single `index.html`, ~2.71 MB (zip ~1.33 MB), no external requests except optional telemetry)
 **Covers:** `covers/cover-1920x1080.png`, `covers/cover-800x1200.png`, `covers/cover-512x512.png`
 **Default language:** English (Chinese available via in-game toggle)
 
